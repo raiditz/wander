@@ -6,13 +6,13 @@
   --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
 
   --color-paper: #ffffff;
-  --color-fog: #eef6f9;
-  --color-mist: #d3e5ec;
-  --color-ink: #06233d;
-  --color-slate: #4a6b80;
-  --color-cobalt: #0b6bcb;
-  --color-cobalt-soft: #e1f1fb;
-  --color-beacon: #3ee0b4;
+  --color-fog: #f3f5f9;
+  --color-mist: #e3e8f0;
+  --color-ink: #0c1b33;
+  --color-slate: #5b6b85;
+  --color-cobalt: #1e50ff;
+  --color-cobalt-soft: #e8efff;
+  --color-beacon: #ffb21e;
   --color-space: #03060f;
 }
 

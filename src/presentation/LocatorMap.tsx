@@ -118,11 +118,11 @@ export const LocatorMap: React.FC<LocatorMapProps> = ({
             >
               <circle
                 r={p.primary ? 20 : 14}
-                fill="#3ee0b4"
+                fill="#ffb21e"
                 className="animate-beacon"
                 style={{ transformBox: 'fill-box', transformOrigin: 'center', opacity: 0.5 }}
               />
-              <circle r={p.primary ? 8.5 : 6} fill="#3ee0b4" stroke="#fff" strokeWidth={3} />
+              <circle r={p.primary ? 8.5 : 6} fill="#ffb21e" stroke="#fff" strokeWidth={3} />
               {p.label && (
                 <text
                   x={p.primary ? 16 : 12}
