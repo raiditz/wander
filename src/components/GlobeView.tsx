@@ -1,555 +1,679 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Layers, MousePointer2, Minus, Plus, RotateCcw } from 'lucide-react';
+import { CONTINENTS, EXPLORATION_MODES, FEATURED_COUNTRIES, getContinentForCountryId } from '../data/geography';
 import {
-  Compass,
-  Globe2,
-  MapPin,
-  Minus,
-  Plus,
-  RotateCcw,
-  ArrowRight,
-  Layers,
-} from 'lucide-react';
-import { CONTINENTS, EXPLORATION_MODES } from '../data/geography';
-import { DESTINATIONS_INDEX, filterDestinationsByMode } from '../data/destinationsIndex';
-import type { ContinentId, DestinationSummary, ExplorationMode } from '../types/wander';
-import { createEarthTextureCanvas, latLngToVector3 } from '../utils/cartography';
-import { ProgressiveImage } from './ProgressiveImage';
+  DESTINATIONS_INDEX,
+  filterDestinationsByMode,
+  getDestinationsByCountryId,
+} from '../data/destinationsIndex';
+import type {
+  ContinentId,
+  DestinationSummary,
+  ExplorationMode,
+  RegionRef,
+} from '../types/wander';
+import {
+  createBordersCanvas,
+  createHighlightPainter,
+  getCountryFocus,
+  latLngToVector3,
+  pickCountry,
+  vector3ToLatLng,
+  type HighlightPainter,
+  type PickedCountry,
+} from '../utils/cartography';
+import { createEarthRig, EARTH_RADIUS, type EarthRig } from '../globe/earth';
+import { RegionPanel } from './RegionPanel';
 
 interface GlobeViewProps {
   activeMode: ExplorationMode;
   onChangeMode: (mode: ExplorationMode) => void;
   focusContinent: ContinentId | null;
   focusDestination: DestinationSummary | null;
-  onSelectContinent: (continentId: ContinentId) => void;
-  onSelectDestination: (destination: DestinationSummary) => void;
-  onBackHome: () => void;
+  onOpenDestination: (destination: DestinationSummary) => void;
+  onPresentRegion: (region: RegionRef) => void;
+  onOpenRegionMap: (region: RegionRef) => void;
 }
 
-interface ProjectedMarker {
-  destination: DestinationSummary;
-  x: number;
-  y: number;
-  visible: boolean;
-  depthOpacity: number;
+const FOV = 36;
+const MIN_DIST = 1.42;
+const MAX_DIST = 7;
+const DEFAULT_DIST = 3.9;
+
+interface CamState {
+  lat: number;
+  lng: number;
+  dist: number;
+  distTarget: number;
+  target: { lat: number; lng: number } | null;
+  velLat: number;
+  velLng: number;
+  dragging: boolean;
+  autoSpin: boolean;
+  lastInteract: number;
+  shift: number;
 }
 
-const GLOBE_RADIUS = 1.65;
+function regionFromCountry(id: string, name: string): RegionRef {
+  const meta = FEATURED_COUNTRIES[id];
+  return {
+    kind: 'country',
+    continentId: meta?.continentId ?? getContinentForCountryId(id),
+    countryId: id,
+    countryName: meta?.name ?? name,
+  };
+}
+
+function initialSelection(
+  focusContinent: ContinentId | null,
+  focusDestination: DestinationSummary | null
+): RegionRef | null {
+  if (focusDestination) {
+    return regionFromCountry(focusDestination.countryId, focusDestination.country);
+  }
+  if (focusContinent) return { kind: 'continent', continentId: focusContinent };
+  return null;
+}
 
 export const GlobeView: React.FC<GlobeViewProps> = ({
   activeMode,
   onChangeMode,
   focusContinent,
   focusDestination,
-  onSelectContinent,
-  onSelectDestination,
-  onBackHome,
+  onOpenDestination,
+  onPresentRegion,
+  onOpenRegionMap,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [hoveredContinent, setHoveredContinent] = useState<ContinentId | null>(null);
-  const [transitioningContinent, setTransitioningContinent] = useState<ContinentId | null>(null);
-  const [hoveredDestId, setHoveredDestId] = useState<string | null>(null);
-  const [projectedMarkers, setProjectedMarkers] = useState<ProjectedMarker[]>([]);
-  const [telemetry, setTelemetry] = useState({ lat: 24, lng: 18, alt: 4.5 });
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const pinRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const stageRef = useRef<HTMLDivElement>(null);
 
-  const filteredDestinations = useMemo(
+  const [hover, setHover] = useState<{ id: string; name: string } | null>(null);
+  const [selected, setSelected] = useState<RegionRef | null>(() =>
+    initialSelection(focusContinent, focusDestination)
+  );
+  const [telemetry, setTelemetry] = useState({ lat: 0, lng: 0, km: 0 });
+  const [ready, setReady] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [showHint, setShowHint] = useState(true);
+
+  const filtered = useMemo(
     () => filterDestinationsByMode(DESTINATIONS_INDEX, activeMode),
     [activeMode]
   );
+  const filteredIds = useMemo(() => new Set(filtered.map((d) => d.id)), [filtered]);
+  const filteredRef = useRef(filtered);
+  filteredRef.current = filtered;
 
-  // Mutable animation & interaction state kept in refs for 60fps Three.js loop
-  const cameraStateRef = useRef({
-    lat: focusDestination ? focusDestination.coords.lat : focusContinent ? CONTINENTS.find((c) => c.id === focusContinent)!.center.lat : 22,
-    lng: focusDestination ? focusDestination.coords.lng : focusContinent ? CONTINENTS.find((c) => c.id === focusContinent)!.center.lng : 16,
-    distance: focusDestination ? 3.2 : 4.65,
-    targetLat: null as number | null,
-    targetLng: null as number | null,
-    targetDistance: null as number | null,
+  // Camera + interaction state lives in a ref so the render loop never triggers React renders
+  const cam = useRef<CamState>({
+    lat:
+      focusDestination?.coords.lat ??
+      (focusContinent ? CONTINENTS.find((c) => c.id === focusContinent)!.center.lat : 22),
+    lng:
+      focusDestination?.coords.lng ??
+      (focusContinent ? CONTINENTS.find((c) => c.id === focusContinent)!.center.lng : 16),
+    dist: focusDestination ? 2.4 : focusContinent ? 3.1 : DEFAULT_DIST,
+    distTarget: focusDestination ? 2.2 : focusContinent ? 3.0 : DEFAULT_DIST,
+    target: null,
     velLat: 0,
     velLng: 0,
-    isDragging: false,
+    dragging: false,
     autoSpin: !focusContinent && !focusDestination,
+    lastInteract: performance.now(),
+    shift: 0,
   });
 
-  const globeMatRef = useRef<THREE.MeshPhongMaterial | null>(null);
-  const textureCacheRef = useRef<Map<string, THREE.CanvasTexture>>(new Map());
-  const filteredRef = useRef(filteredDestinations);
-  filteredRef.current = filteredDestinations;
+  const hoverRef = useRef<string | null>(null);
+  const selectedRef = useRef<RegionRef | null>(selected);
+  selectedRef.current = selected;
+  const painterRef = useRef<{ painter: HighlightPainter; texture: THREE.CanvasTexture } | null>(null);
 
-  // Apply continent/destination focus changes smoothly
-  useEffect(() => {
-    if (focusDestination) {
-      cameraStateRef.current.targetLat = focusDestination.coords.lat;
-      cameraStateRef.current.targetLng = focusDestination.coords.lng;
-      cameraStateRef.current.targetDistance = 3.15;
-      cameraStateRef.current.autoSpin = false;
-    } else if (focusContinent) {
-      const c = CONTINENTS.find((item) => item.id === focusContinent);
-      if (c) {
-        cameraStateRef.current.targetLat = c.center.lat;
-        cameraStateRef.current.targetLng = c.center.lng;
-        cameraStateRef.current.targetDistance = 3.7;
-        cameraStateRef.current.autoSpin = false;
-      }
+  // Imperative controls used by both the render-loop handlers and React buttons
+  const ctl = useRef({
+    flyTo: (_lat: number, _lng: number, _dist: number) => {},
+    zoom: (_delta: number) => {},
+    reset: () => {},
+  });
+
+  const selectCountry = useCallback((p: PickedCountry) => {
+    const meta = FEATURED_COUNTRIES[p.id];
+    const focus = getCountryFocus(p.feature);
+    setSelected(regionFromCountry(p.id, p.name));
+    ctl.current.flyTo(
+      meta?.center.lat ?? focus.lat,
+      meta?.center.lng ?? focus.lng,
+      Math.min(3.3, Math.max(1.9, 1.55 + focus.span * 0.03))
+    );
+  }, []);
+
+  const selectContinent = useCallback((id: ContinentId) => {
+    const c = CONTINENTS.find((item) => item.id === id);
+    if (!c) return;
+    setSelected({ kind: 'continent', continentId: id });
+    ctl.current.flyTo(c.center.lat, c.center.lng, 3.05);
+  }, []);
+
+  /* ------------------------------------------------------------------ */
+  /* Highlight overlay repaint                                            */
+  /* ------------------------------------------------------------------ */
+  const repaint = useCallback(() => {
+    const p = painterRef.current;
+    if (!p) return;
+    const sel = selectedRef.current;
+    let ids: string[] = [];
+    if (sel?.kind === 'country' && sel.countryId) ids = [sel.countryId];
+    if (sel?.kind === 'continent' && sel.continentId) {
+      const c = CONTINENTS.find((item) => item.id === sel.continentId);
+      ids = c ? c.countryIds : [];
     }
-  }, [focusContinent, focusDestination]);
+    p.painter.paint(ids, hoverRef.current, sel?.kind === 'country');
+    p.texture.needsUpdate = true;
+  }, []);
 
-  // Swap Earth canvas texture when hovering or transitioning a continent
   useEffect(() => {
-    const highlightKey = transitioningContinent || hoveredContinent || 'none';
-    const mat = globeMatRef.current;
-    if (!mat) return;
+    hoverRef.current = hover?.id ?? null;
+    repaint();
+  }, [hover, selected, repaint]);
 
-    let tex = textureCacheRef.current.get(highlightKey);
-    if (!tex) {
-      const canvas = createEarthTextureCanvas(
-        transitioningContinent || hoveredContinent || null
-      );
-      tex = new THREE.CanvasTexture(canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      textureCacheRef.current.set(highlightKey, tex);
-    }
-    mat.map = tex;
-    mat.needsUpdate = true;
-  }, [hoveredContinent, transitioningContinent]);
+  // Warm the country index so the first hover is instant; close panel with Escape
+  useEffect(() => {
+    pickCountry(0, 0);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
-  // Initialize Three.js Scene
+  /* ------------------------------------------------------------------ */
+  /* Three.js scene                                                       */
+  /* ------------------------------------------------------------------ */
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x000000, 0);
+    const dom = renderer.domElement;
+    dom.style.touchAction = 'none';
+    dom.style.display = 'block';
+    container.appendChild(dom);
 
     const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 200);
+    const rig: EarthRig = createEarthRig(renderer, () => setReady(true));
+    scene.add(rig.group);
 
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    container.appendChild(renderer.domElement);
+    let width = container.clientWidth || window.innerWidth;
+    let height = container.clientHeight || window.innerHeight;
 
-    // Subtle deep-space starfield
-    const starCount = 1400;
-    const starPositions = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const r = 24 + Math.random() * 28;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      starPositions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
-      starPositions[i * 3 + 2] = r * Math.cos(phi);
+    const applySize = () => {
+      width = container.clientWidth || window.innerWidth;
+      height = container.clientHeight || window.innerHeight;
+      renderer.setSize(width, height, false);
+      dom.style.width = `${width}px`;
+      dom.style.height = `${height}px`;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    };
+    applySize();
+    const ro = new ResizeObserver(applySize);
+    ro.observe(container);
+
+    // Vector overlays (borders + hover/selection highlight)
+    const painter = createHighlightPainter(2048, 1024);
+    const highlightTex = new THREE.CanvasTexture(painter.canvas);
+    highlightTex.premultiplyAlpha = true;
+    highlightTex.anisotropy = 4;
+    highlightTex.colorSpace = THREE.NoColorSpace;
+    painterRef.current = { painter, texture: highlightTex };
+    let bordersTex: THREE.CanvasTexture | null = null;
+    const bordersTimer = window.setTimeout(() => {
+      const bc = createBordersCanvas(4096, 2048);
+      bordersTex = new THREE.CanvasTexture(bc);
+      bordersTex.premultiplyAlpha = true;
+      bordersTex.anisotropy = 8;
+      bordersTex.colorSpace = THREE.NoColorSpace;
+      rig.setOverlays(bordersTex, null);
+    }, 30);
+    rig.setOverlays(null, highlightTex);
+    repaint();
+
+    /* ---- controls ---- */
+    const s = cam.current;
+    const pointers = new Map<number, { x: number; y: number }>();
+    let downAt = { x: 0, y: 0, t: 0 };
+    let moved = 0;
+    let pinchStart = 0;
+    let pinchDist = 0;
+    const pointerPos = { x: 0, y: 0, inside: false };
+    let hoverId: string | null = null;
+
+    const markInteract = () => {
+      s.lastInteract = performance.now();
+      s.autoSpin = false;
+      setShowHint(false);
+    };
+
+    const degPerPixel = () => {
+      const tanHalf = Math.tan((FOV * Math.PI) / 360);
+      return (57.2958 * tanHalf * Math.sqrt(Math.max(0.05, s.dist * s.dist - 1))) / (height / 2);
+    };
+
+    ctl.current.flyTo = (lat, lng, dist) => {
+      markInteract();
+      s.target = { lat, lng };
+      s.distTarget = dist;
+      s.velLat = 0;
+      s.velLng = 0;
+    };
+    ctl.current.zoom = (delta) => {
+      markInteract();
+      s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, s.distTarget + delta));
+    };
+    ctl.current.reset = () => {
+      s.target = { lat: 20, lng: 14 };
+      s.distTarget = DEFAULT_DIST;
+      s.autoSpin = true;
+      s.lastInteract = performance.now();
+      setSelected(null);
+    };
+
+    // If we arrived with a focus, glide into place
+    if (focusDestination) {
+      ctl.current.flyTo(focusDestination.coords.lat, focusDestination.coords.lng, 2.2);
+    } else if (focusContinent) {
+      const c = CONTINENTS.find((item) => item.id === focusContinent);
+      if (c) ctl.current.flyTo(c.center.lat, c.center.lng, 3.0);
     }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    const starMat = new THREE.PointsMaterial({
-      color: 0xbae6fd,
-      size: 0.08,
-      transparent: true,
-      opacity: 0.55,
-    });
-    const stars = new THREE.Points(starGeo, starMat);
-    scene.add(stars);
 
-    // Lighting
-    const ambient = new THREE.AmbientLight(0xbfe3ff, 1.35);
-    scene.add(ambient);
+    const ray = new THREE.Vector3();
+    const origin = new THREE.Vector3();
+    const hitPoint = new THREE.Vector3();
 
-    const sunLight = new THREE.DirectionalLight(0xe0f2fe, 1.5);
-    sunLight.position.set(6, 3.5, 5);
-    scene.add(sunLight);
+    /** Screen point -> {lat,lng} on the globe, or null if it misses the planet. */
+    const screenToLatLng = (clientX: number, clientY: number) => {
+      const rect = dom.getBoundingClientRect();
+      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
+      origin.copy(camera.position);
+      ray.set(nx, ny, 0.5).unproject(camera).sub(origin).normalize();
+      const b = origin.dot(ray);
+      const c = origin.lengthSq() - EARTH_RADIUS * EARTH_RADIUS;
+      const disc = b * b - c;
+      if (disc < 0) return null;
+      const t = -b - Math.sqrt(disc);
+      if (t < 0) return null;
+      hitPoint.copy(origin).addScaledVector(ray, t);
+      return vector3ToLatLng(hitPoint.x, hitPoint.y, hitPoint.z);
+    };
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
-    rimLight.position.set(-5, -2, -4);
-    scene.add(rimLight);
-
-    // Earth Sphere
-    const baseCanvas = createEarthTextureCanvas(null);
-    const baseTex = new THREE.CanvasTexture(baseCanvas);
-    baseTex.colorSpace = THREE.SRGBColorSpace;
-    baseTex.anisotropy = 4;
-    textureCacheRef.current.set('none', baseTex);
-
-    const earthGeo = new THREE.SphereGeometry(GLOBE_RADIUS, 72, 72);
-    const earthMat = new THREE.MeshPhongMaterial({
-      map: baseTex,
-      specular: new THREE.Color(0x1d4ed8),
-      shininess: 18,
-    });
-    globeMatRef.current = earthMat;
-    const earthMesh = new THREE.Mesh(earthGeo, earthMat);
-    scene.add(earthMesh);
-
-    // Atmospheric Fresnel Glow Shell
-    const atmosGeo = new THREE.SphereGeometry(GLOBE_RADIUS * 1.075, 64, 64);
-    const atmosMat = new THREE.ShaderMaterial({
-      vertexShader: `
-        varying vec3 vNormal;
-        void main() {
-          vNormal = normalize(normalMatrix * normal);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        varying vec3 vNormal;
-        void main() {
-          float intensity = pow(0.66 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.2);
-          gl_FragColor = vec4(0.22, 0.74, 0.98, 1.0) * intensity * 1.15;
-        }
-      `,
-      blending: THREE.AdditiveBlending,
-      side: THREE.BackSide,
-      transparent: true,
-      depthWrite: false,
-    });
-    const atmosMesh = new THREE.Mesh(atmosGeo, atmosMat);
-    scene.add(atmosMesh);
-
-    // Thin orbital latitude rings for subtle aerospace polish
-    const ringGeo = new THREE.RingGeometry(GLOBE_RADIUS * 1.24, GLOBE_RADIUS * 1.243, 128);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.08,
-    });
-    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-    ringMesh.rotation.x = Math.PI / 2.25;
-    ringMesh.rotation.y = 0.15;
-    scene.add(ringMesh);
-
-    // Pointer drag & wheel zoom handlers
-    const dom = renderer.domElement;
-    let lastX = 0;
-    let lastY = 0;
+    const handleTap = (x: number, y: number) => {
+      const hit = screenToLatLng(x, y);
+      const picked = hit ? pickCountry(hit.lat, hit.lng) : null;
+      if (picked) selectCountry(picked);
+      else setSelected(null);
+    };
 
     const onPointerDown = (e: PointerEvent) => {
-      cameraStateRef.current.isDragging = true;
-      cameraStateRef.current.autoSpin = false;
-      cameraStateRef.current.targetLat = null;
-      cameraStateRef.current.targetLng = null;
-      cameraStateRef.current.targetDistance = null;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       dom.setPointerCapture(e.pointerId);
+      markInteract();
+      s.target = null;
+      s.dragging = true;
+      downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
+      moved = 0;
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        pinchStart = Math.hypot(a.x - b.x, a.y - b.y);
+        pinchDist = s.distTarget;
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!cameraStateRef.current.isDragging) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      pointerPos.x = e.clientX;
+      pointerPos.y = e.clientY;
+      pointerPos.inside = true;
+      if (tooltipRef.current) {
+        const rect = container.getBoundingClientRect();
+        tooltipRef.current.style.transform = `translate3d(${e.clientX - rect.left + 16}px, ${e.clientY - rect.top + 18}px, 0)`;
+      }
 
-      const sensitivity = 0.18 * (cameraStateRef.current.distance / 4.5);
-      cameraStateRef.current.velLng = -dx * sensitivity;
-      cameraStateRef.current.velLat = dy * sensitivity;
+      const prev = pointers.get(e.pointerId);
+      if (!prev) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      cameraStateRef.current.lng += cameraStateRef.current.velLng;
-      cameraStateRef.current.lat = Math.max(
-        -72,
-        Math.min(72, cameraStateRef.current.lat + cameraStateRef.current.velLat)
-      );
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinchStart > 0 && d > 0) {
+          s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, pinchDist * (pinchStart / d)));
+        }
+        return;
+      }
+
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      moved += Math.abs(dx) + Math.abs(dy);
+      const k = degPerPixel();
+      s.lng -= dx * k;
+      s.lat = Math.max(-82, Math.min(82, s.lat + dy * k));
+      s.velLng = -dx * k * 60;
+      s.velLat = dy * k * 60;
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      cameraStateRef.current.isDragging = false;
-      if (dom.hasPointerCapture(e.pointerId)) {
-        dom.releasePointerCapture(e.pointerId);
+      pointers.delete(e.pointerId);
+      if (dom.hasPointerCapture(e.pointerId)) dom.releasePointerCapture(e.pointerId);
+      if (pointers.size < 2) pinchStart = 0;
+      if (pointers.size === 0) {
+        s.dragging = false;
+        const isTap = moved < 8 && performance.now() - downAt.t < 450;
+        if (isTap) handleTap(e.clientX, e.clientY);
+      }
+    };
+
+    const onPointerLeave = () => {
+      pointerPos.inside = false;
+      if (hoverId !== null) {
+        hoverId = null;
+        setHover(null);
       }
     };
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      cameraStateRef.current.targetDistance = null;
-      cameraStateRef.current.distance = Math.max(
-        2.5,
-        Math.min(7.2, cameraStateRef.current.distance + e.deltaY * 0.0022)
-      );
+      markInteract();
+      s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, s.distTarget * Math.exp(e.deltaY * 0.0014)));
     };
 
     dom.addEventListener('pointerdown', onPointerDown);
     dom.addEventListener('pointermove', onPointerMove);
     dom.addEventListener('pointerup', onPointerUp);
+    dom.addEventListener('pointercancel', onPointerUp);
+    dom.addEventListener('pointerleave', onPointerLeave);
     dom.addEventListener('wheel', onWheel, { passive: false });
 
-    const onResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-    window.addEventListener('resize', onResize);
-
-    // Animation loop
-    let animId = 0;
-    let frameCounter = 0;
-    const tempVec = new THREE.Vector3();
+    /* ---- render loop ---- */
+    const clock = new THREE.Clock();
+    let raf = 0;
+    let frame = 0;
     const camDir = new THREE.Vector3();
+    const pinVec = new THREE.Vector3();
+    const pinNormal = new THREE.Vector3();
 
     const animate = () => {
-      animId = requestAnimationFrame(animate);
-      const state = cameraStateRef.current;
+      raf = requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      frame += 1;
 
-      // Smooth Fly-to Target Interpolation
-      if (state.targetLat !== null && state.targetLng !== null) {
-        const dLat = state.targetLat - state.lat;
-        // Shortest longitudinal delta across +/-180
-        let dLng = ((state.targetLng - state.lng + 540) % 360) - 180;
-        state.lat += dLat * 0.085;
-        state.lng += dLng * 0.085;
-
-        if (Math.abs(dLat) < 0.05 && Math.abs(dLng) < 0.05) {
-          state.targetLat = null;
-          state.targetLng = null;
+      // Fly-to
+      if (s.target) {
+        const k = 1 - Math.exp(-dt * 4.4);
+        const dLng = ((s.target.lng - s.lng + 540) % 360) - 180;
+        const dLat = s.target.lat - s.lat;
+        s.lat += dLat * k;
+        s.lng += dLng * k;
+        if (Math.abs(dLat) < 0.05 && Math.abs(dLng) < 0.05) s.target = null;
+      } else if (!s.dragging) {
+        // Inertia
+        s.lng += s.velLng * dt;
+        s.lat = Math.max(-82, Math.min(82, s.lat + s.velLat * dt));
+        const decay = Math.exp(-dt * 3.4);
+        s.velLng *= decay;
+        s.velLat *= decay;
+        // Resume the slow idle spin after a quiet moment
+        if (!s.autoSpin && !selectedRef.current && performance.now() - s.lastInteract > 6000) {
+          s.autoSpin = true;
         }
-      } else if (!state.isDragging) {
-        // Inertia damping
-        state.lng += state.velLng;
-        state.lat = Math.max(-72, Math.min(72, state.lat + state.velLat));
-        state.velLng *= 0.92;
-        state.velLat *= 0.92;
-
-        if (state.autoSpin && Math.abs(state.velLng) < 0.01) {
-          state.lng += 0.065;
-        }
+        if (s.autoSpin) s.lng += dt * 4.2;
       }
+      s.dist += (s.distTarget - s.dist) * (1 - Math.exp(-dt * 5));
 
-      if (state.targetDistance !== null) {
-        const dDist = state.targetDistance - state.distance;
-        state.distance += dDist * 0.08;
-        if (Math.abs(dDist) < 0.01) state.targetDistance = null;
-      }
+      if (s.lng > 180) s.lng -= 360;
+      if (s.lng < -180) s.lng += 360;
 
-      // Normalize longitude for telemetry clarity
-      if (state.lng > 180) state.lng -= 360;
-      if (state.lng < -180) state.lng += 360;
+      // Shift the planet left to make room for the region panel on wide screens
+      const wantShift = selectedRef.current && window.innerWidth >= 768 ? 0.15 : 0;
+      s.shift += (wantShift - s.shift) * (1 - Math.exp(-dt * 5));
+      camera.setViewOffset(width, height, s.shift * width, 0, width, height);
 
-      const [cx, cy, cz] = latLngToVector3(state.lat, state.lng, state.distance);
+      const [cx, cy, cz] = latLngToVector3(s.lat, s.lng, s.dist);
       camera.position.set(cx, cy, cz);
       camera.lookAt(0, 0, 0);
+      camera.updateMatrixWorld();
 
-      stars.rotation.y += 0.00018;
-      ringMesh.rotation.z += 0.0008;
-
+      rig.setSunFromCamera(camera);
+      rig.update(dt);
       renderer.render(scene, camera);
 
-      // Project 3D destination coordinates to 2D screen coordinates
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
+      // Hover picking
+      if (pointerPos.inside && !s.dragging && frame % 2 === 0) {
+        const hit = screenToLatLng(pointerPos.x, pointerPos.y);
+        const picked = hit ? pickCountry(hit.lat, hit.lng) : null;
+        const nextId = picked ? picked.id : null;
+        if (nextId !== hoverId) {
+          hoverId = nextId;
+          setHover(picked ? { id: picked.id, name: picked.name } : null);
+        }
+      }
+
+      // Project pins
       camDir.copy(camera.position).normalize();
+      for (const dest of filteredRef.current) {
+        const el = pinRefs.current.get(dest.id);
+        if (!el) continue;
+        const [px, py, pz] = latLngToVector3(dest.coords.lat, dest.coords.lng, EARTH_RADIUS * 1.006);
+        pinVec.set(px, py, pz);
+        pinNormal.copy(pinVec).normalize();
+        const facing = pinNormal.dot(camDir) - 1 / s.dist;
+        const opacity = Math.max(0, Math.min(1, facing / 0.07));
+        pinVec.project(camera);
+        const sx = (pinVec.x * 0.5 + 0.5) * width;
+        const sy = (-pinVec.y * 0.5 + 0.5) * height;
+        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+        el.style.opacity = opacity.toFixed(2);
+        el.style.visibility = opacity < 0.02 ? 'hidden' : 'visible';
+      }
+      if (stageRef.current) {
+        stageRef.current.dataset.zoomed = s.dist < 2.9 ? 'true' : 'false';
+      }
 
-      const nextMarkers: ProjectedMarker[] = filteredRef.current.map((dest) => {
-        const [px, py, pz] = latLngToVector3(
-          dest.coords.lat,
-          dest.coords.lng,
-          GLOBE_RADIUS * 1.01
-        );
-        tempVec.set(px, py, pz);
-        const surfaceNormal = tempVec.clone().normalize();
-        const facingDot = surfaceNormal.dot(camDir);
-        const visible = facingDot > 0.14;
-        const depthOpacity = Math.max(0, Math.min(1, (facingDot - 0.14) / 0.3));
-
-        tempVec.project(camera);
-        const sx = (tempVec.x * 0.5 + 0.5) * w;
-        const sy = (-tempVec.y * 0.5 + 0.5) * h;
-
-        return { destination: dest, x: sx, y: sy, visible, depthOpacity };
-      });
-      setProjectedMarkers(nextMarkers);
-
-      frameCounter++;
-      if (frameCounter % 8 === 0) {
+      if (frame % 8 === 0) {
         setTelemetry({
-          lat: Number(state.lat.toFixed(1)),
-          lng: Number(state.lng.toFixed(1)),
-          alt: Number((state.distance - GLOBE_RADIUS).toFixed(2)),
+          lat: Math.round(s.lat * 10) / 10,
+          lng: Math.round(s.lng * 10) / 10,
+          km: Math.round(((s.dist - EARTH_RADIUS) * 6371) / 10) * 10,
         });
       }
     };
-
     animate();
 
     return () => {
-      cancelAnimationFrame(animId);
+      cancelAnimationFrame(raf);
+      window.clearTimeout(bordersTimer);
+      ro.disconnect();
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('pointermove', onPointerMove);
       dom.removeEventListener('pointerup', onPointerUp);
+      dom.removeEventListener('pointercancel', onPointerUp);
+      dom.removeEventListener('pointerleave', onPointerLeave);
       dom.removeEventListener('wheel', onWheel);
-      window.removeEventListener('resize', onResize);
-      earthGeo.dispose();
-      earthMat.dispose();
-      atmosGeo.dispose();
-      atmosMat.dispose();
-      starGeo.dispose();
-      starMat.dispose();
-      ringGeo.dispose();
-      ringMat.dispose();
-      textureCacheRef.current.forEach((t) => t.dispose());
-      textureCacheRef.current.clear();
+      painterRef.current = null;
+      highlightTex.dispose();
+      bordersTex?.dispose();
+      rig.dispose();
       renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
+      if (dom.parentNode === container) container.removeChild(dom);
     };
+    // The scene is created once; everything it needs afterwards is read from refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleContinentClick = (continentId: ContinentId) => {
-    const c = CONTINENTS.find((item) => item.id === continentId);
-    if (!c) return;
-    setTransitioningContinent(continentId);
-    cameraStateRef.current.autoSpin = false;
-    cameraStateRef.current.targetLat = c.center.lat;
-    cameraStateRef.current.targetLng = c.center.lng;
-    cameraStateRef.current.targetDistance = 2.75;
+  // Cursor feedback
+  useEffect(() => {
+    if (containerRef.current) {
+      containerRef.current.style.cursor = hover ? 'pointer' : 'grab';
+    }
+  }, [hover]);
 
-    setTimeout(() => {
-      onSelectContinent(continentId);
-      setTransitioningContinent(null);
-    }, 680);
-  };
-
-  const handleZoom = (delta: number) => {
-    cameraStateRef.current.targetDistance = Math.max(
-      2.5,
-      Math.min(7.2, cameraStateRef.current.distance + delta)
-    );
-  };
-
-  const handleResetView = () => {
-    cameraStateRef.current.targetLat = 20;
-    cameraStateRef.current.targetLng = 14;
-    cameraStateRef.current.targetDistance = 4.65;
-    cameraStateRef.current.autoSpin = true;
-  };
+  const hoverDestCount = hover ? getDestinationsByCountryId(hover.id).length : 0;
+  const activeContinentId = selected?.continentId ?? null;
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.96 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 1.04 }}
-      transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-      className="relative h-screen w-full overflow-hidden bg-[radial-gradient(circle_at_50%_45%,#0b1f44_0%,#040914_72%)] select-none"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.6 }}
+      className="relative h-screen w-full select-none overflow-hidden bg-space text-white"
+      style={{
+        background: 'radial-gradient(ellipse at 50% 42%, #0b1a3a 0%, #060d20 45%, #02040b 100%)',
+      }}
     >
-      {/* Subtle Cartographic Grid Backdrop */}
-      <div className="pointer-events-none absolute inset-0 cartographic-grid opacity-25" />
+      <div ref={stageRef} data-zoomed="false" className="group/stage absolute inset-0">
+        {/* Three.js mount */}
+        <div ref={containerRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
 
-      {/* Three.js Canvas Mount */}
-      <div ref={containerRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
-
-      {/* Projected 3D Beacons Overlay */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {projectedMarkers.map(({ destination, x, y, visible, depthOpacity }) => {
-          if (!visible) return null;
-          const isHovered = hoveredDestId === destination.id;
-          const isFocused = focusDestination?.id === destination.id;
-          return (
-            <div
-              key={destination.id}
-              style={{
-                transform: `translate3d(${x}px, ${y}px, 0)`,
-                opacity: depthOpacity,
-              }}
-              className="pointer-events-auto absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2"
+        {/* Loading veil */}
+        <AnimatePresence>
+          {!ready && !webglFailed && (
+            <motion.div
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.8 }}
+              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
             >
-              <button
-                onMouseEnter={() => setHoveredDestId(destination.id)}
-                onMouseLeave={() => setHoveredDestId(null)}
-                onClick={() => onSelectDestination(destination)}
-                className="group relative flex items-center justify-center focus:outline-none"
-                aria-label={`Preview ${destination.name}`}
-              >
-                {/* Pulsing radar ring */}
-                <span
-                  className={`absolute h-6 w-6 rounded-full border border-sky-300/60 ${
-                    isHovered || isFocused ? 'animate-beacon bg-sky-400/20' : 'opacity-40'
-                  }`}
-                />
-                {/* Beacon core */}
-                <span
-                  className={`relative h-3 w-3 rounded-full border border-white/80 transition-all duration-300 ${
-                    isHovered || isFocused
-                      ? 'scale-125 bg-sky-300 shadow-[0_0_18px_#38BDF8]'
-                      : 'bg-sky-400/90 shadow-[0_0_10px_rgba(56,189,248,0.8)] group-hover:scale-125'
-                  }`}
-                />
+              <div className="flex items-center gap-3 rounded-full glass-dark px-5 py-2.5 text-sm text-white/80">
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+                Loading Earth
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-                {/* Label pill */}
-                <span
-                  className={`ml-2 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-all duration-200 ${
-                    isHovered || isFocused
-                      ? 'bg-sky-400 text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.6)]'
-                      : 'glass-pill text-slate-100/90'
-                  }`}
+        {webglFailed && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 px-6 text-center">
+            <p className="max-w-md text-lg font-medium">
+              Your browser could not start 3D graphics, so the globe is unavailable. You can still browse by
+              continent.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {CONTINENTS.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => selectContinent(c.id)}
+                  className="rounded-full glass-dark px-4 py-2 text-sm hover:bg-white/15"
                 >
-                  {destination.name}
-                </span>
-              </button>
-
-              {/* Floating Hover Preview Card */}
-              <AnimatePresence>
-                {isHovered && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 8, scale: 0.94 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 4, scale: 0.96 }}
-                    transition={{ duration: 0.18 }}
-                    className="pointer-events-none absolute left-1/2 bottom-full z-40 mb-3 w-64 -translate-x-1/2 overflow-hidden rounded-2xl glass-panel p-2"
-                  >
-                    <ProgressiveImage
-                      src={destination.thumbnailImage}
-                      alt={destination.name}
-                      className="h-28 w-full rounded-xl"
-                    />
-                    <div className="p-2">
-                      <div className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-sky-300">
-                        <MapPin className="h-3 w-3" />
-                        <span>{destination.country}</span>
-                      </div>
-                      <p className="mt-0.5 text-sm font-semibold text-white">
-                        {destination.name}
-                      </p>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-300">
-                        {destination.shortIntro}
-                      </p>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                  {c.name}
+                </button>
+              ))}
             </div>
-          );
-        })}
+          </div>
+        )}
+
+        {/* Destination pins */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          {DESTINATIONS_INDEX.map((d) => {
+            const isFocus = focusDestination?.id === d.id;
+            return (
+              <div
+                key={d.id}
+                ref={(el) => {
+                  if (el) pinRefs.current.set(d.id, el);
+                  else pinRefs.current.delete(d.id);
+                }}
+                className="absolute left-0 top-0 will-change-transform"
+                style={{
+                  opacity: 0,
+                  visibility: 'hidden',
+                  display: filteredIds.has(d.id) ? 'block' : 'none',
+                }}
+              >
+                <button
+                  onClick={() => onOpenDestination(d)}
+                  aria-label={`Present ${d.name}`}
+                  className="group pointer-events-auto relative flex -translate-x-1/2 -translate-y-1/2 items-center justify-center focus:outline-none"
+                >
+                  <span className="animate-beacon absolute h-5 w-5 rounded-full bg-beacon/60" />
+                  <span
+                    className={`relative h-3 w-3 rounded-full border-2 border-white bg-beacon shadow-[0_0_14px_rgba(255,178,30,0.9)] transition-transform duration-200 group-hover:scale-150 ${
+                      isFocus ? 'scale-150' : ''
+                    }`}
+                  />
+                  <span
+                    className={`pointer-events-none absolute left-full top-1/2 ml-2.5 -translate-y-1/2 whitespace-nowrap rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink shadow-lg transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100 ${
+                      isFocus ? 'opacity-100' : 'opacity-0 group-data-[zoomed=true]/stage:opacity-100'
+                    }`}
+                  >
+                    {d.name}
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Country hover tooltip */}
+        <div
+          ref={tooltipRef}
+          className="pointer-events-none absolute left-0 top-0 z-20 hidden md:block"
+          style={{ transform: 'translate3d(-999px,-999px,0)' }}
+        >
+          <AnimatePresence>
+            {hover && (
+              <motion.div
+                key={hover.id}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                className="rounded-2xl bg-white px-3.5 py-2 text-ink shadow-[0_12px_30px_-8px_rgba(0,0,0,0.55)]"
+              >
+                <div className="text-sm font-semibold leading-tight">{hover.name}</div>
+                <div className="mt-0.5 text-xs text-slate">
+                  {hoverDestCount > 0
+                    ? `${hoverDestCount} ${hoverDestCount === 1 ? 'place' : 'places'} to see`
+                    : 'Click to open'}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
-      {/* ================================================================= */}
-      {/* FLOATING CONTROLS — EXPLORATION MODES (LEFT)                      */}
-      {/* ================================================================= */}
-      <aside className="pointer-events-auto absolute left-4 top-24 z-20 hidden md:flex flex-col gap-2 sm:left-6 lg:left-10">
-        <div className="glass-panel w-52 rounded-2xl p-3">
-          <div className="mb-2 flex items-center gap-2 px-1 font-mono text-[10px] uppercase tracking-widest text-sky-300/80">
+      {/* Layers (left) */}
+      <aside className="pointer-events-auto absolute left-5 top-24 z-20 hidden md:block lg:left-8">
+        <div className="w-48 rounded-3xl glass-dark p-2.5">
+          <div className="flex items-center gap-2 px-2.5 pb-2 pt-1.5 text-xs font-medium text-white/60">
             <Layers className="h-3.5 w-3.5" />
-            <span>Exploration Layer</span>
+            <span>Show on the globe</span>
           </div>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {EXPLORATION_MODES.map((mode) => {
               const active = activeMode === mode.id;
               return (
                 <button
                   key={mode.id}
                   onClick={() => onChangeMode(mode.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-left text-xs transition-all ${
+                  className={`flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[13px] transition ${
                     active
-                      ? 'bg-sky-400/20 font-semibold text-sky-200 border border-sky-300/35'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white border border-transparent'
+                      ? 'bg-white font-semibold text-ink'
+                      : 'text-white/75 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   <span>{mode.shortLabel}</span>
-                  <span className="font-mono text-[10px] text-slate-400">
+                  <span className={`tnum text-xs ${active ? 'text-slate' : 'text-white/40'}`}>
                     {filterDestinationsByMode(DESTINATIONS_INDEX, mode.id).length}
                   </span>
                 </button>
@@ -559,16 +683,16 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
         </div>
       </aside>
 
-      {/* Mobile Compact Mode Scroller */}
-      <div className="pointer-events-auto absolute inset-x-4 top-20 z-20 flex md:hidden items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+      {/* Mobile layer scroller */}
+      <div className="pointer-events-auto absolute inset-x-3 top-[4.5rem] z-20 flex items-center gap-1.5 overflow-x-auto no-scrollbar md:hidden">
         {EXPLORATION_MODES.map((mode) => {
           const active = activeMode === mode.id;
           return (
             <button
               key={mode.id}
               onClick={() => onChangeMode(mode.id)}
-              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${
-                active ? 'bg-sky-400 text-slate-950' : 'glass-pill text-slate-200'
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium ${
+                active ? 'bg-white text-ink' : 'glass-dark text-white/85'
               }`}
             >
               {mode.shortLabel}
@@ -577,92 +701,93 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
         })}
       </div>
 
-      {/* ================================================================= */}
-      {/* TOP-RIGHT TELEMETRY & CAMERA CONTROLS                             */}
-      {/* ================================================================= */}
-      <div className="pointer-events-auto absolute right-4 top-24 z-20 flex flex-col items-end gap-2.5 sm:right-6 lg:right-10">
-        <div className="glass-pill hidden sm:flex items-center gap-3 rounded-2xl px-4 py-2.5 font-mono text-[11px] text-slate-300">
-          <Compass className="h-4 w-4 text-sky-400" />
-          <span>
-            {telemetry.lat >= 0 ? `${telemetry.lat}°N` : `${Math.abs(telemetry.lat)}°S`} ·{' '}
-            {telemetry.lng >= 0 ? `${telemetry.lng}°E` : `${Math.abs(telemetry.lng)}°W`}
-          </span>
-          <span className="text-slate-600">|</span>
-          <span className="text-sky-300">{filteredDestinations.length} Active Pins</span>
+      {/* Telemetry + zoom (top right, slides left when the panel is open on wide screens) */}
+      <div
+        className={`pointer-events-auto absolute top-24 z-20 hidden flex-col items-end gap-2.5 transition-[right] duration-500 md:flex ${
+          selected ? 'right-[26.5rem]' : 'right-5 lg:right-8'
+        }`}
+      >
+        <div className="tnum rounded-full glass-dark px-4 py-2 text-xs text-white/80">
+          {Math.abs(telemetry.lat).toFixed(1)}°{telemetry.lat >= 0 ? 'N' : 'S'}{' '}
+          {Math.abs(telemetry.lng).toFixed(1)}°{telemetry.lng >= 0 ? 'E' : 'W'}
+          <span className="mx-2 text-white/30">|</span>
+          {telemetry.km.toLocaleString()} km up
         </div>
-
-        <div className="flex flex-col gap-1.5 rounded-2xl glass-pill p-1.5">
+        <div className="flex flex-col gap-1 rounded-full glass-dark p-1">
           <button
-            onClick={() => handleZoom(-0.7)}
-            className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-200 hover:bg-sky-400/20 hover:text-white"
+            onClick={() => ctl.current.zoom(-0.6)}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
             aria-label="Zoom in"
           >
             <Plus className="h-4 w-4" />
           </button>
           <button
-            onClick={() => handleZoom(0.7)}
-            className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-200 hover:bg-sky-400/20 hover:text-white"
+            onClick={() => ctl.current.zoom(0.6)}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
             aria-label="Zoom out"
           >
             <Minus className="h-4 w-4" />
           </button>
           <button
-            onClick={handleResetView}
-            className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-200 hover:bg-sky-400/20 hover:text-white"
-            aria-label="Reset globe view"
-            title="Reset Globe"
+            onClick={() => ctl.current.reset()}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
+            aria-label="Reset view"
+            title="Reset view"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
         </div>
-
-        <button
-          onClick={onBackHome}
-          className="rounded-full glass-pill px-3.5 py-1.5 text-[11px] font-medium text-slate-300 hover:text-white"
-        >
-          ← Homepage
-        </button>
       </div>
 
-      {/* ================================================================= */}
-      {/* BOTTOM FLOATING CONTINENT SELECTOR BAR                            */}
-      {/* ================================================================= */}
-      <div className="pointer-events-auto absolute inset-x-4 bottom-5 z-20 flex flex-col items-center gap-2">
-        <div className="hidden sm:flex items-center gap-2 rounded-full glass-pill px-4 py-1 font-mono text-[10px] uppercase tracking-widest text-sky-300/80">
-          <Globe2 className="h-3 w-3" />
-          <span>Drag to rotate · Hover continent to highlight · Click to dive in</span>
-        </div>
-
-        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-full glass-panel p-1.5 no-scrollbar">
-          {CONTINENTS.map((continent) => {
-            const isHovered = hoveredContinent === continent.id;
-            const isTransitioning = transitioningContinent === continent.id;
+      {/* Bottom: hint + continent chips */}
+      <div
+        className={`pointer-events-none absolute inset-x-4 bottom-5 z-20 flex flex-col items-center gap-3 transition-[padding] duration-500 ${
+          selected ? 'max-md:hidden md:pr-[24rem]' : ''
+        }`}
+      >
+        <AnimatePresence>
+          {showHint && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              className="hidden items-center gap-2 rounded-full glass-dark px-4 py-1.5 text-xs text-white/80 sm:flex"
+            >
+              <MousePointer2 className="h-3.5 w-3.5" />
+              <span>Drag to turn the Earth, scroll to zoom, click any country to open it</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <div className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-full glass-dark p-1 no-scrollbar">
+          {CONTINENTS.map((c) => {
+            const active = activeContinentId === c.id;
             return (
               <button
-                key={continent.id}
-                onMouseEnter={() => {
-                  setHoveredContinent(continent.id);
-                  cameraStateRef.current.autoSpin = false;
-                  cameraStateRef.current.targetLat = continent.center.lat;
-                  cameraStateRef.current.targetLng = continent.center.lng;
-                }}
-                onMouseLeave={() => setHoveredContinent(null)}
-                onClick={() => handleContinentClick(continent.id)}
-                className={`group flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-medium transition-all duration-300 ${
-                  isTransitioning
-                    ? 'bg-sky-400 text-slate-950 shadow-[0_0_24px_rgba(56,189,248,0.7)]'
-                    : isHovered
-                    ? 'bg-sky-400/25 text-white border border-sky-300/45'
-                    : 'text-slate-300 hover:bg-white/5 hover:text-white border border-transparent'
+                key={c.id}
+                onClick={() => selectContinent(c.id)}
+                className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition ${
+                  active ? 'bg-white text-ink' : 'text-white/80 hover:bg-white/12 hover:text-white'
                 }`}
               >
-                <span>{continent.name}</span>
-                <ArrowRight className="h-3 w-3 opacity-0 -ml-1 transition-all group-hover:opacity-100 group-hover:ml-0" />
+                {c.name}
               </button>
             );
           })}
         </div>
       </div>
+
+      {/* Region panel */}
+      <AnimatePresence mode="wait">
+        {selected && (
+          <RegionPanel
+            region={selected}
+            onClose={() => setSelected(null)}
+            onPresent={onPresentRegion}
+            onOpenMap={onOpenRegionMap}
+            onOpenDestination={onOpenDestination}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

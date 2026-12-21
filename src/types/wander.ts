@@ -144,3 +144,14 @@ export interface DestinationDetail extends DestinationSummary {
 }
 
 export type ViewLevel = 'home' | 'globe' | 'continent' | 'country' | 'destination';
+
+/**
+ * A region picked on the globe or a map: either a whole continent or a single
+ * country (curated or not). Drives the region panel and the region presentation.
+ */
+export interface RegionRef {
+  kind: 'continent' | 'country';
+  continentId: ContinentId | null;
+  countryId?: string;
+  countryName?: string;
+}

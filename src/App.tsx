@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { geoCentroid } from 'd3-geo';
+import { getCountryFeatureById } from './utils/cartography';
 import { Navbar } from './components/Navbar';
 import { Homepage } from './components/Homepage';
 import { GlobeView } from './components/GlobeView';
 import { ContinentMapView } from './components/ContinentMapView';
 import { CountryMapView } from './components/CountryMapView';
-import { DestinationPreviewModal } from './components/DestinationPreviewModal';
-import { DestinationDetailView } from './components/DestinationDetailView';
+import { DestinationDeck } from './presentation/DestinationDeck';
+import { RegionDeck } from './presentation/RegionDeck';
 import { SearchOverlay } from './components/SearchOverlay';
 import { FEATURED_COUNTRIES, getContinentById } from './data/geography';
 import { getDestinationBySlug } from './data/destinationsIndex';
@@ -15,6 +17,7 @@ import type {
   CountryMeta,
   DestinationSummary,
   ExplorationMode,
+  RegionRef,
   ViewLevel,
 } from './types/wander';
 
@@ -77,29 +80,49 @@ function routeToPath(state: RouteState): string {
 }
 
 export function App() {
-  const [route, setRoute] = useState<RouteState>(() =>
-    parsePathname(window.location.pathname)
-  );
+  const [route, setRoute] = useState<RouteState>(() => parsePathname(window.location.pathname));
   const [activeMode, setActiveMode] = useState<ExplorationMode>('all');
   const [globeFocusContinent, setGlobeFocusContinent] = useState<ContinentId | null>(null);
-  const [globeFocusDestination, setGlobeFocusDestination] =
-    useState<DestinationSummary | null>(null);
-  const [previewDestination, setPreviewDestination] = useState<DestinationSummary | null>(null);
+  const [globeFocusDestination, setGlobeFocusDestination] = useState<DestinationSummary | null>(null);
+  const [regionDeck, setRegionDeck] = useState<RegionRef | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchSeed, setSearchSeed] = useState('');
+  const [curtain, setCurtain] = useState<'idle' | 'cover' | 'reveal'>('idle');
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  /** Where "Close" returns to when a destination deck was opened from elsewhere. */
+  const returnTo = useRef<RouteState | null>(null);
 
-  const navigate = useCallback((next: RouteState) => {
+  const commit = useCallback((next: RouteState) => {
     setRoute(next);
     const nextPath = routeToPath(next);
     if (window.location.pathname !== nextPath) {
-      window.history.pushState(next, '', nextPath);
+      window.history.pushState(null, '', nextPath);
     }
+    window.scrollTo({ top: 0 });
   }, []);
+
+  /** Navigate, sweeping a curtain across the screen for page-level changes. */
+  const navigate = useCallback(
+    (next: RouteState, withCurtain = true) => {
+      if (!withCurtain) {
+        commit(next);
+        return;
+      }
+      setCurtain('cover');
+      window.setTimeout(() => {
+        commit(next);
+        setCurtain('reveal');
+        window.setTimeout(() => setCurtain('idle'), 750);
+      }, 620);
+    },
+    [commit]
+  );
 
   useEffect(() => {
     const onPopState = () => {
       setRoute(parsePathname(window.location.pathname));
-      setPreviewDestination(null);
+      setRegionDeck(null);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -121,18 +144,18 @@ export function App() {
   }, [searchOpen]);
 
   const handleGoHome = () => {
-    setPreviewDestination(null);
+    setRegionDeck(null);
     setGlobeFocusContinent(null);
     setGlobeFocusDestination(null);
+    if (routeRef.current.viewLevel === 'home') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     navigate({ viewLevel: 'home', continentId: null, country: null, destination: null });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleEnterGlobe = (
-    focusContinent?: ContinentId,
-    focusDest?: DestinationSummary
-  ) => {
-    setPreviewDestination(null);
+  const handleEnterGlobe = (focusContinent?: ContinentId, focusDest?: DestinationSummary) => {
+    setRegionDeck(null);
     setGlobeFocusContinent(focusContinent ?? null);
     setGlobeFocusDestination(focusDest ?? null);
     navigate({
@@ -144,76 +167,116 @@ export function App() {
   };
 
   const handleSelectContinent = (continentId: ContinentId) => {
-    setPreviewDestination(null);
-    navigate({
-      viewLevel: 'continent',
-      continentId,
-      country: null,
-      destination: null,
-    });
+    setRegionDeck(null);
+    navigate({ viewLevel: 'continent', continentId, country: null, destination: null });
   };
 
   const handleSelectCountry = (country: CountryMeta) => {
-    setPreviewDestination(null);
-    navigate({
-      viewLevel: 'country',
-      continentId: country.continentId,
-      country,
-      destination: null,
-    });
+    setRegionDeck(null);
+    navigate({ viewLevel: 'country', continentId: country.continentId, country, destination: null });
   };
 
-  const handleExploreDestination = (dest: DestinationSummary) => {
-    setPreviewDestination(null);
+  /** Open the presentation for a destination (from anywhere). */
+  const handleOpenDestination = (dest: DestinationSummary) => {
+    setRegionDeck(null);
+    setSearchOpen(false);
+    const current = routeRef.current;
+    if (current.viewLevel !== 'destination') returnTo.current = current;
     const country = FEATURED_COUNTRIES[dest.countryId] ?? null;
-    navigate({
-      viewLevel: 'destination',
-      continentId: dest.continentId,
-      country,
-      destination: dest,
-    });
+    navigate(
+      { viewLevel: 'destination', continentId: dest.continentId, country, destination: dest },
+      false
+    );
+  };
+
+  const handleCloseDestination = () => {
+    const back = returnTo.current;
+    returnTo.current = null;
+    if (back && back.viewLevel !== 'destination') {
+      navigate(back, false);
+      return;
+    }
+    const dest = routeRef.current.destination;
+    if (dest) {
+      const country = FEATURED_COUNTRIES[dest.countryId];
+      if (country) handleSelectCountry(country);
+      else handleSelectContinent(dest.continentId);
+    } else {
+      handleGoHome();
+    }
   };
 
   const handleLocateInCountry = (dest: DestinationSummary) => {
+    returnTo.current = null;
     const country = FEATURED_COUNTRIES[dest.countryId];
-    if (country) {
-      handleSelectCountry(country);
-    } else {
-      handleSelectContinent(dest.continentId);
+    if (country) handleSelectCountry(country);
+    else handleSelectContinent(dest.continentId);
+  };
+
+  /** Country map for any country on the globe, curated or not. */
+  const handleOpenRegionMap = (region: RegionRef) => {
+    if (region.kind === 'continent' && region.continentId) {
+      handleSelectContinent(region.continentId);
+      return;
     }
+    if (!region.countryId) return;
+    const featured = FEATURED_COUNTRIES[region.countryId];
+    if (featured) {
+      handleSelectCountry(featured);
+      return;
+    }
+    const feat = getCountryFeatureById(region.countryId);
+    const [lng, lat] = feat ? geoCentroid(feat) : [0, 0];
+    const continentId = region.continentId ?? 'europe';
+    handleSelectCountry({
+      id: region.countryId,
+      slug: (region.countryName ?? 'region').toLowerCase().replace(/\s+/g, '-'),
+      name: region.countryName ?? 'Region',
+      continentId,
+      center: { lat, lng },
+      tagline: `A country in ${getContinentById(continentId).name}`,
+      capital: 'Not yet curated',
+      language: 'Not yet curated',
+      currency: 'Not yet curated',
+      bestSeason: 'Not yet curated',
+    });
   };
 
   const handleScrollToSection = (sectionId: string) => {
+    const go = () => document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
     if (route.viewLevel !== 'home') {
       handleGoHome();
-      setTimeout(() => {
-        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
-      }, 150);
+      window.setTimeout(go, 1500);
     } else {
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+      go();
     }
   };
 
-  const selectedContinentMeta = route.continentId
-    ? getContinentById(route.continentId)
-    : null;
+  const selectedContinentMeta = route.continentId ? getContinentById(route.continentId) : null;
+  // The destination deck sits on top of whatever page it was opened from
+  const underlying: RouteState =
+    route.viewLevel === 'destination'
+      ? returnTo.current ?? {
+          viewLevel: route.country ? 'country' : 'continent',
+          continentId: route.continentId,
+          country: route.country,
+          destination: null,
+        }
+      : route;
 
   return (
-    <div className="min-h-screen bg-[#040914] text-slate-50">
+    <div className="min-h-screen bg-white text-ink">
       <Navbar
-        viewLevel={route.viewLevel}
+        viewLevel={underlying.viewLevel}
         selectedContinent={selectedContinentMeta}
         selectedCountry={route.country}
-        selectedDestination={route.destination}
+        selectedDestination={null}
         onGoHome={handleGoHome}
         onEnterGlobe={() => handleEnterGlobe()}
         onSelectContinent={handleSelectContinent}
         onBackToCountry={() => {
-          if (route.country) {
-            handleSelectCountry(route.country);
-          } else if (route.continentId) {
-            handleSelectContinent(route.continentId);
-          }
+          if (route.country) handleSelectCountry(route.country);
+          else if (route.continentId) handleSelectContinent(route.continentId);
         }}
         onOpenSearch={() => {
           setSearchSeed('');
@@ -223,7 +286,7 @@ export function App() {
       />
 
       <AnimatePresence mode="wait">
-        {route.viewLevel === 'home' && (
+        {underlying.viewLevel === 'home' && (
           <Homepage
             key="view-home"
             onEnterGlobe={handleEnterGlobe}
@@ -231,72 +294,93 @@ export function App() {
               setSearchSeed(q);
               setSearchOpen(true);
             }}
-            onPreviewDestination={(dest) => setPreviewDestination(dest)}
+            onPreviewDestination={handleOpenDestination}
           />
         )}
 
-        {route.viewLevel === 'globe' && (
+        {underlying.viewLevel === 'globe' && (
           <GlobeView
-            key="view-globe"
+            key={`view-globe-${globeFocusContinent ?? ''}-${globeFocusDestination?.id ?? ''}`}
             activeMode={activeMode}
             onChangeMode={setActiveMode}
             focusContinent={globeFocusContinent}
             focusDestination={globeFocusDestination}
-            onSelectContinent={handleSelectContinent}
-            onSelectDestination={(dest) => setPreviewDestination(dest)}
-            onBackHome={handleGoHome}
+            onOpenDestination={handleOpenDestination}
+            onPresentRegion={setRegionDeck}
+            onOpenRegionMap={handleOpenRegionMap}
           />
         )}
 
-        {route.viewLevel === 'continent' && route.continentId && (
+        {underlying.viewLevel === 'continent' && underlying.continentId && (
           <ContinentMapView
-            key={`view-continent-${route.continentId}`}
-            continentId={route.continentId}
+            key={`view-continent-${underlying.continentId}`}
+            continentId={underlying.continentId}
             onSelectCountry={handleSelectCountry}
-            onSelectDestination={(dest) => setPreviewDestination(dest)}
-            onBackToGlobe={() => handleEnterGlobe(route.continentId ?? undefined)}
+            onSelectDestination={handleOpenDestination}
+            onBackToGlobe={() => handleEnterGlobe(underlying.continentId ?? undefined)}
+            onPresentRegion={setRegionDeck}
           />
         )}
 
-        {route.viewLevel === 'country' && route.country && (
+        {underlying.viewLevel === 'country' && underlying.country && (
           <CountryMapView
-            key={`view-country-${route.country.id}`}
-            country={route.country}
-            onSelectDestination={(dest) => setPreviewDestination(dest)}
-            onBackToContinent={() => handleSelectContinent(route.country!.continentId)}
-            onBackToGlobe={() => handleEnterGlobe(route.country!.continentId)}
-          />
-        )}
-
-        {route.viewLevel === 'destination' && route.destination && (
-          <DestinationDetailView
-            key={`view-destination-${route.destination.slug}`}
-            destination={route.destination}
-            onBackToMap={() => handleLocateInCountry(route.destination!)}
-            onEnterGlobeAtDestination={(dest) =>
-              handleEnterGlobe(dest.continentId, dest)
-            }
-            onSelectRelatedDestination={(dest) => handleExploreDestination(dest)}
+            key={`view-country-${underlying.country.id}`}
+            country={underlying.country}
+            onSelectDestination={handleOpenDestination}
+            onBackToContinent={() => handleSelectContinent(underlying.country!.continentId)}
+            onBackToGlobe={() => handleEnterGlobe(underlying.country!.continentId)}
+            onPresentRegion={setRegionDeck}
           />
         )}
       </AnimatePresence>
 
-      {/* Destination Preview Modal (Consistent Discovery Entry) */}
-      <DestinationPreviewModal
-        destination={previewDestination}
-        onClose={() => setPreviewDestination(null)}
-        onExploreDestination={handleExploreDestination}
-        onLocateInCountry={handleLocateInCountry}
-      />
+      {/* Presentations */}
+      <AnimatePresence>
+        {route.viewLevel === 'destination' && route.destination && (
+          <DestinationDeck
+            key={`deck-${route.destination.slug}`}
+            destination={route.destination}
+            onClose={handleCloseDestination}
+            onOpenGlobe={(dest) => handleEnterGlobe(dest.continentId, dest)}
+            onOpenCountryMap={handleLocateInCountry}
+            onOpenDestination={handleOpenDestination}
+          />
+        )}
+        {regionDeck && (
+          <RegionDeck
+            key={`region-${regionDeck.kind}-${regionDeck.countryId ?? regionDeck.continentId}`}
+            region={regionDeck}
+            onClose={() => setRegionDeck(null)}
+            onOpenDestination={handleOpenDestination}
+            onOpenGlobe={() => {
+              setRegionDeck(null);
+              if (routeRef.current.viewLevel !== 'globe') handleEnterGlobe(regionDeck.continentId ?? undefined);
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {/* Global Search Overlay */}
       <SearchOverlay
         isOpen={searchOpen}
         initialQuery={searchSeed}
         onClose={() => setSearchOpen(false)}
-        onSelectDestination={(dest) => setPreviewDestination(dest)}
+        onSelectDestination={handleOpenDestination}
         onSelectContinent={(cid) => handleEnterGlobe(cid)}
       />
+
+      {/* Page curtain */}
+      <motion.div
+        aria-hidden
+        className="pointer-events-none fixed inset-0 z-[180] bg-ink"
+        initial={false}
+        animate={{ y: curtain === 'cover' ? '0%' : curtain === 'reveal' ? '-101%' : '101%' }}
+        transition={{ duration: curtain === 'idle' ? 0 : 0.62, ease: [0.76, 0, 0.18, 1] }}
+        style={{ pointerEvents: curtain === 'idle' ? 'none' : 'auto' }}
+      >
+        <div className="flex h-full items-center justify-center text-[clamp(2rem,6vw,5rem)] font-bold tracking-[-0.05em] text-white/90">
+          wander
+        </div>
+      </motion.div>
     </div>
   );
 }

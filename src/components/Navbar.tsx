@@ -1,5 +1,5 @@
-import React from 'react';
-import { Compass, Globe2, Search, ChevronRight } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
 import type { ContinentMeta, CountryMeta, DestinationSummary, ViewLevel } from '../types/wander';
 
 interface NavbarProps {
@@ -15,6 +15,22 @@ interface NavbarProps {
   onScrollToSection: (sectionId: string) => void;
 }
 
+const NavLink: React.FC<{ onClick: () => void; children: React.ReactNode; current?: boolean }> = ({
+  onClick,
+  children,
+  current,
+}) => (
+  <button
+    onClick={onClick}
+    className={`group relative py-1 text-[15px] font-medium transition-opacity ${
+      current ? 'opacity-100' : 'opacity-70 hover:opacity-100'
+    }`}
+  >
+    {children}
+    <span className="absolute inset-x-0 -bottom-0.5 h-px origin-left scale-x-0 bg-current transition-transform duration-300 group-hover:scale-x-100" />
+  </button>
+);
+
 export const Navbar: React.FC<NavbarProps> = ({
   viewLevel,
   selectedContinent,
@@ -28,127 +44,115 @@ export const Navbar: React.FC<NavbarProps> = ({
   onScrollToSection,
 }) => {
   const isHome = viewLevel === 'home';
+  const isGlobe = viewLevel === 'globe';
+  const headerRef = useRef<HTMLElement>(null);
+  const [zones, setZones] = useState({ l: false, c: false, r: false });
+
+  // On the home page the bar sits over both white and dark sections (the Earth porthole,
+  // the closing block). Look at what is directly underneath and switch the text colour.
+  useEffect(() => {
+    if (!isHome) {
+      setZones({ l: false, c: false, r: false });
+      return;
+    }
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const probe = (x: number) => {
+        const stack = document.elementsFromPoint(x, 34);
+        const hit = stack.find((el) => !headerRef.current?.contains(el));
+        return Boolean(hit?.closest('[data-nav-dark]'));
+      };
+      const w = window.innerWidth;
+      const next = { l: probe(Math.min(90, w / 3)), c: probe(w / 2), r: probe(w - 150) };
+      setZones((prev) => (prev.l === next.l && prev.c === next.c && prev.r === next.r ? prev : next));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    check();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [isHome]);
+
+  const dark = isGlobe || zones.r;
+  const textClass = isGlobe || zones.l ? 'text-white' : 'text-ink';
+  const centerClass = isGlobe || zones.c ? 'text-white' : 'text-ink';
+  const barClass = !isHome && !isGlobe ? 'glass-light' : '';
 
   return (
-    <header className="fixed inset-x-0 top-0 z-50 px-4 pt-4 sm:px-6 lg:px-10 pointer-events-none">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
-        {/* Brand + Dynamic Geographical Breadcrumb */}
-        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 rounded-full glass-pill px-3 py-2 sm:px-4">
-          <button
-            onClick={onGoHome}
-            className="group flex items-center gap-2.5 text-left focus:outline-none"
-          >
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-400/15 border border-sky-300/30 text-sky-300 transition-transform duration-500 group-hover:rotate-45">
-              <Compass className="h-4 w-4" />
-            </span>
-            <span className="font-sans text-sm font-semibold tracking-[0.26em] text-white uppercase">
-              Wander
-            </span>
+    <header
+      ref={headerRef}
+      className={`fixed inset-x-0 top-0 z-50 transition-[background,backdrop-filter] duration-300 ${barClass}`}
+    >
+      <div className="mx-auto flex h-[68px] max-w-[1480px] items-center justify-between gap-4 px-5 sm:px-8">
+        <div className={`flex min-w-0 items-center gap-6 transition-colors duration-300 ${textClass}`}>
+          <button onClick={onGoHome} className="text-[26px] font-bold leading-none tracking-[-0.05em]" aria-label="Wander home">
+            wander
           </button>
 
           {!isHome && (
-            <nav
-              aria-label="Geographical breadcrumb"
-              className="hidden md:flex items-center gap-1.5 border-l border-sky-200/15 pl-3 text-xs text-slate-300"
-            >
-              <button
-                onClick={onEnterGlobe}
-                className={`rounded-full px-2.5 py-1 transition-colors hover:text-white ${
-                  viewLevel === 'globe' ? 'bg-sky-400/20 text-sky-200 font-medium' : 'text-slate-400'
-                }`}
-              >
+            <nav aria-label="Breadcrumb" className="hidden items-center gap-2 text-sm md:flex">
+              <NavLink onClick={onEnterGlobe} current={isGlobe}>
                 Earth
-              </button>
-
+              </NavLink>
               {selectedContinent && (
                 <>
-                  <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
-                  <button
-                    onClick={() => onSelectContinent(selectedContinent.id)}
-                    className={`rounded-full px-2.5 py-1 transition-colors hover:text-white ${
-                      viewLevel === 'continent'
-                        ? 'bg-sky-400/20 text-sky-200 font-medium'
-                        : 'text-slate-300'
-                    }`}
-                  >
+                  <span className="opacity-40">/</span>
+                  <NavLink onClick={() => onSelectContinent(selectedContinent.id)} current={viewLevel === 'continent'}>
                     {selectedContinent.name}
-                  </button>
+                  </NavLink>
                 </>
               )}
-
               {selectedCountry && (viewLevel === 'country' || viewLevel === 'destination') && (
                 <>
-                  <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
-                  <button
-                    onClick={onBackToCountry}
-                    className={`rounded-full px-2.5 py-1 transition-colors hover:text-white ${
-                      viewLevel === 'country'
-                        ? 'bg-sky-400/20 text-sky-200 font-medium'
-                        : 'text-slate-300'
-                    }`}
-                  >
+                  <span className="opacity-40">/</span>
+                  <NavLink onClick={onBackToCountry} current={viewLevel === 'country'}>
                     {selectedCountry.name}
-                  </button>
+                  </NavLink>
                 </>
               )}
-
               {selectedDestination && viewLevel === 'destination' && (
                 <>
-                  <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
-                  <span className="rounded-full bg-sky-400/20 px-2.5 py-1 font-medium text-sky-200 max-w-[180px] truncate">
-                    {selectedDestination.name}
-                  </span>
+                  <span className="opacity-40">/</span>
+                  <span className="max-w-[200px] truncate text-[15px] font-medium">{selectedDestination.name}</span>
                 </>
               )}
             </nav>
           )}
         </div>
 
-        {/* Center Navigation Links (Homepage only) */}
         {isHome && (
-          <nav className="pointer-events-auto hidden lg:flex items-center gap-1 rounded-full glass-pill px-2 py-1.5 text-xs font-medium text-slate-300">
-            <button
-              onClick={() => onScrollToSection('featured-horizons')}
-              className="rounded-full px-4 py-1.5 transition-colors hover:bg-white/5 hover:text-white"
-            >
-              Horizons
-            </button>
-            <button
-              onClick={() => onScrollToSection('natural-wonders')}
-              className="rounded-full px-4 py-1.5 transition-colors hover:bg-white/5 hover:text-white"
-            >
-              Wonders
-            </button>
-            <button
-              onClick={() => onScrollToSection('continents-showcase')}
-              className="rounded-full px-4 py-1.5 transition-colors hover:bg-white/5 hover:text-white"
-            >
-              Continents
-            </button>
+          <nav className={`hidden items-center gap-8 transition-colors duration-300 lg:flex ${centerClass}`}>
+            <NavLink onClick={() => onScrollToSection('browse')}>Browse</NavLink>
+            <NavLink onClick={() => onScrollToSection('journey')}>Wonders</NavLink>
+            <NavLink onClick={() => onScrollToSection('continents')}>Continents</NavLink>
           </nav>
         )}
 
-        {/* Right Actions: Search + Explore Globe */}
-        <div className="pointer-events-auto flex items-center gap-2 sm:gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             onClick={onOpenSearch}
-            className="flex items-center gap-2 rounded-full glass-pill px-3.5 py-2 text-xs font-medium text-slate-200 transition-all hover:border-sky-300/40 hover:text-white"
-            aria-label="Search destinations"
+            aria-label="Search places"
+            className={`flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium transition ${
+              dark ? 'glass-dark text-white hover:bg-white/15' : 'glass-light text-ink hover:border-ink/30'
+            }`}
           >
-            <Search className="h-3.5 w-3.5 text-sky-300" />
+            <Search className="h-4 w-4" />
             <span className="hidden sm:inline">Search</span>
-            <kbd className="hidden md:inline-block rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-              /
-            </kbd>
+            <kbd className="hidden rounded bg-black/5 px-1.5 py-0.5 text-[11px] text-slate md:inline">/</kbd>
           </button>
-
-          {viewLevel !== 'globe' && (
+          {!isGlobe && (
             <button
               onClick={onEnterGlobe}
-              className="group flex items-center gap-2 rounded-full bg-gradient-to-r from-sky-400 to-blue-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-[0_0_24px_rgba(56,189,248,0.4)] transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_34px_rgba(56,189,248,0.65)]"
+              className="h-11 rounded-full bg-cobalt px-5 text-sm font-semibold text-white transition hover:bg-[#1640d6]"
             >
-              <Globe2 className="h-3.5 w-3.5 transition-transform duration-500 group-hover:rotate-12" />
-              <span>{isHome ? 'Explore the Globe' : '3D Globe'}</span>
+              Open the globe
             </button>
           )}
         </div>

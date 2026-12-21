@@ -1,32 +1,34 @@
-# WANDER — Interactive World Exploration Platform
+# Wander
 
-A visually immersive geographical discovery platform featuring a real-time 3D WebGL Earth globe, seamless 2D continental and country cartography powered by Natural Earth TopoJSON, animated destination previews, and travel-documentary detail pages.
+An interactive atlas: spin a photographic 3D Earth, click any country, and see it as a presentation.
 
-## Tech Stack (Built for Scale & Cloudflare Pages)
-
-- **Vite + React 18 + TypeScript**: Fast static builds with automatic per-destination code splitting (`import.meta.glob`) so adding hundreds of locations never bloats the initial bundle.
-- **Three.js**: Custom procedural + Natural Earth vector-rendered 3D globe with atmospheric Fresnel rim-lighting, deep ocean bathymetry, glowing borders, starfield, and interactive 3D beacons.
-- **d3-geo + topojson-client + world-atlas**: Real Natural Earth vector geometry for mathematically continuous 3D-to-2D continent and country maps with hover boundary highlighting.
-- **Framer Motion + Tailwind CSS v4**: Smooth layout transitions, scroll-linked documentary storytelling, and midnight-blue glassmorphic UI.
-
-## Adding New Locations at Scale
-
-1. Add a lightweight entry to `src/data/destinationsIndex.ts` (used for instant search, globe pins, and homepage discovery).
-2. Create a lazy-loaded documentary module in `src/data/locations/<slug>.ts` exporting `default` matching `DestinationDetail`.
-3. Vite automatically splits each file in `src/data/locations/` into its own async chunk!
-
-## Local Development
+## Run it
 
 ```bash
 npm install
-npm run dev
+npm run dev        # http://localhost:5173
+npm run build      # production build in dist/
 ```
 
-## Deploying to Cloudflare Pages (GitHub Workflow)
+## What is where
 
-1. Push the contents of this repository to GitHub.
-2. In **Cloudflare Pages**, connect your repository and set:
-   - **Framework preset**: `Vite`
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-3. `public/_redirects` is already included (`/* /index.html 200`) for clean SPA routing.
+| Path | Purpose |
+| --- | --- |
+| `src/globe/earth.ts` | The Earth: day/night shading, city lights, clouds, ocean glint, relief, atmosphere, stars (GLSL) |
+| `src/components/GlobeView.tsx` | Interactive globe: drag, pinch, wheel, hover highlight, click-to-select, fly-to, pins |
+| `src/components/RegionPanel.tsx` | White panel that opens when a country or continent is selected |
+| `src/components/Homepage.tsx` | Landing page: preloader, Earth porthole hero, ticker, pinned sideways scroll, continent index |
+| `src/presentation/Presenter.tsx` | Slide-deck engine: wipe transitions, keyboard, swipe, overview grid, autoplay, fullscreen |
+| `src/presentation/DestinationDeck.tsx` | 12-slide deck for each destination |
+| `src/presentation/RegionDeck.tsx` | Deck for a selected country or continent |
+| `src/utils/cartography.ts` | Country picking, border/highlight overlays, map framing helpers |
+| `public/textures/` | Earth textures (NASA Blue Marble day + night lights, packed ocean/cloud/relief map) |
+
+## Presenting
+
+Keys: `←` `→` `Space` navigate, `G` all slides, `P` autoplay, `F` fullscreen, `Esc` close.
+
+## Credits
+
+Earth imagery: NASA Blue Marble / Visible Earth. Country borders: Natural Earth via `world-atlas`.
+Destination photos are loaded from Wikimedia Commons as before.

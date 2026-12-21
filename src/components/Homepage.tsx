@@ -1,22 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
-  Compass,
-  Globe2,
-  MapPin,
-  Mountain,
-  Search,
-  Sparkles,
-  Waves,
-  Landmark,
-  Droplets,
-  Footprints,
-  Navigation,
-} from 'lucide-react';
+  AnimatePresence,
+  animate,
+  motion,
+  useInView,
+  useMotionValue,
+  useScroll,
+  useSpring,
+  useTransform,
+} from 'framer-motion';
+import Lenis from 'lenis';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Search } from 'lucide-react';
 import { DESTINATIONS_INDEX, filterDestinationsByMode } from '../data/destinationsIndex';
 import { CONTINENTS, EXPLORATION_MODES } from '../data/geography';
 import type { ContinentId, DestinationSummary, ExplorationMode } from '../types/wander';
+import { sized } from '../utils/images';
+import { HeroEarth, heroGeometry } from './HeroEarth';
 import { ProgressiveImage } from './ProgressiveImage';
 
 interface HomepageProps {
@@ -25,534 +24,718 @@ interface HomepageProps {
   onPreviewDestination: (destination: DestinationSummary) => void;
 }
 
-const HERO_BACKDROPS = [
-  DESTINATIONS_INDEX.find((d) => d.slug === 'santorini')!,
-  DESTINATIONS_INDEX.find((d) => d.slug === 'banff')!,
-  DESTINATIONS_INDEX.find((d) => d.slug === 'machu-picchu')!,
-  DESTINATIONS_INDEX.find((d) => d.slug === 'kirkjufell')!,
-  DESTINATIONS_INDEX.find((d) => d.slug === 'milford-sound')!,
-];
+const EASE = [0.22, 1, 0.36, 1] as const;
 
-const MODE_ICON_MAP: Record<ExplorationMode, React.ReactNode> = {
-  all: <Compass className="h-3.5 w-3.5" />,
-  landmarks: <Landmark className="h-3.5 w-3.5" />,
-  mountains: <Mountain className="h-3.5 w-3.5" />,
-  hiking: <Footprints className="h-3.5 w-3.5" />,
-  waterfalls: <Droplets className="h-3.5 w-3.5" />,
-  rivers: <Navigation className="h-3.5 w-3.5" />,
-  beaches: <Waves className="h-3.5 w-3.5" />,
-  historical: <Sparkles className="h-3.5 w-3.5" />,
-};
-
-export const Homepage: React.FC<HomepageProps> = ({
-  onEnterGlobe,
-  onOpenSearch,
-  onPreviewDestination,
-}) => {
-  const [heroIndex, setHeroIndex] = useState(0);
-  const [heroSearch, setHeroSearch] = useState('');
-  const [activeMode, setActiveMode] = useState<ExplorationMode>('all');
+/* ------------------------------------------------------------------ */
+/* Preloader: percentage counter, then the curtain splits open          */
+/* ------------------------------------------------------------------ */
+const Preloader: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+  const [count, setCount] = useState(0);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setHeroIndex((prev) => (prev + 1) % HERO_BACKDROPS.length);
-    }, 6800);
-    return () => clearInterval(interval);
+    let timer = 0;
+    const controls = animate(0, 100, {
+      duration: 1.7,
+      ease: [0.65, 0, 0.35, 1],
+      onUpdate: (v) => setCount(Math.round(v)),
+      onComplete: () => {
+        setLeaving(true);
+        timer = window.setTimeout(onDone, 1000);
+      },
+    });
+    return () => {
+      controls.stop();
+      window.clearTimeout(timer);
+    };
+  }, [onDone]);
+
+  const lat = (24 + count * 0.12).toFixed(2);
+  const lng = (-20 + count * 0.9).toFixed(2);
+
+  return (
+    <div className="fixed inset-0 z-[200]" aria-hidden>
+      {[0, 1].map((half) => (
+        <motion.div
+          key={half}
+          initial={{ y: 0 }}
+          animate={{ y: leaving ? (half === 0 ? '-101%' : '101%') : 0 }}
+          transition={{ duration: 0.95, ease: [0.76, 0, 0.18, 1] }}
+          className="absolute inset-x-0 bg-ink"
+          style={{ top: half === 0 ? 0 : '50%', height: '50%' }}
+        />
+      ))}
+      <motion.div
+        animate={{ opacity: leaving ? 0 : 1 }}
+        transition={{ duration: 0.35 }}
+        className="absolute inset-0 flex flex-col justify-between p-6 text-white sm:p-10"
+      >
+        <div className="flex items-start justify-between">
+          <span className="text-[26px] font-bold leading-none tracking-[-0.05em]">wander</span>
+          <span className="tnum text-right text-sm text-white/60">
+            {lat}°N
+            <br />
+            {lng}°E
+          </span>
+        </div>
+        <div>
+          <div className="tnum text-[clamp(5rem,22vw,18rem)] font-bold leading-[0.8] tracking-[-0.06em]">
+            {String(count).padStart(3, '0')}
+            <span className="align-top text-[0.3em] text-white/50">%</span>
+          </div>
+          <div className="mt-6 h-px w-full bg-white/20">
+            <div className="h-full bg-white" style={{ width: `${count}%` }} />
+          </div>
+          <p className="mt-3 text-sm text-white/60">Warming up the planet…</p>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                        */
+/* ------------------------------------------------------------------ */
+const Line: React.FC<{ children: React.ReactNode; delay: number; show: boolean; className?: string }> = ({
+  children,
+  delay,
+  show,
+  className = '',
+}) => (
+  <span className={`-mb-[0.12em] block overflow-hidden pb-[0.12em] ${className}`}>
+    <motion.span
+      className="block"
+      initial={{ y: '115%' }}
+      animate={{ y: show ? '0%' : '115%' }}
+      transition={{ duration: 1.1, delay, ease: EASE }}
+    >
+      {children}
+    </motion.span>
+  </span>
+);
+
+function useClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(t);
   }, []);
+  return now.toISOString().slice(11, 19);
+}
 
-  const activeHero = HERO_BACKDROPS[heroIndex];
+const SectionIndex: React.FC<{ n: string; label: string }> = ({ n, label }) => (
+  <p className="flex items-center gap-3 text-sm font-medium text-slate">
+    <span className="tnum text-ink">({n})</span>
+    <span>{label}</span>
+  </p>
+);
 
-  const filteredDestinations = useMemo(() => {
-    return filterDestinationsByMode(DESTINATIONS_INDEX, activeMode).slice(0, 6);
-  }, [activeMode]);
+/** Scroll-triggered mask-up for big headings further down the page. */
+const BigHeading: React.FC<{ lines: string[]; className?: string }> = ({ lines, className = '' }) => {
+  const ref = useRef<HTMLHeadingElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.5 });
+  return (
+    <h2 ref={ref} className={`font-bold leading-[0.95] tracking-[-0.05em] ${className}`}>
+      {lines.map((l, i) => (
+        <Line key={l} show={inView} delay={i * 0.12}>
+          {l}
+        </Line>
+      ))}
+    </h2>
+  );
+};
 
-  const wonders = useMemo(
-    () => DESTINATIONS_INDEX.filter((d) => d.wonder).slice(0, 6),
+/* ------------------------------------------------------------------ */
+/* Marquee ticker                                                       */
+/* ------------------------------------------------------------------ */
+const Ticker: React.FC = () => {
+  const names = DESTINATIONS_INDEX.map((d) => d.name.split(' & ')[0].split(' (')[0]);
+  const row = (
+    <div className="flex shrink-0 items-center">
+      {names.map((n, i) => (
+        <span key={`${n}-${i}`} className="flex items-center">
+          <span className="px-6 text-[clamp(2.2rem,6vw,5.5rem)] font-bold tracking-[-0.045em]">{n}</span>
+          <span className="h-3 w-3 rounded-full bg-cobalt" />
+        </span>
+      ))}
+    </div>
+  );
+  return (
+    <div className="overflow-hidden border-y border-mist bg-white py-7" aria-hidden>
+      <div className="animate-marquee flex w-max">
+        {row}
+        {row}
+      </div>
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/* Browse: scroller of destination cards                                */
+/* ------------------------------------------------------------------ */
+const Browse: React.FC<{ onOpen: (d: DestinationSummary) => void }> = ({ onOpen }) => {
+  const [mode, setMode] = useState<ExplorationMode>('all');
+  const scroller = useRef<HTMLDivElement>(null);
+  const items = useMemo(() => filterDestinationsByMode(DESTINATIONS_INDEX, mode), [mode]);
+
+  const scrollBy = (dir: number) => scroller.current?.scrollBy({ left: dir * 420, behavior: 'smooth' });
+
+  return (
+    <section id="browse" className="bg-white py-24 sm:py-32">
+      <div className="mx-auto max-w-[1480px] px-5 sm:px-8">
+        <SectionIndex n="01" label="Browse the atlas" />
+        <div className="mt-5 flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+          <BigHeading lines={['Start with', 'what you like.']} className="text-[clamp(2.8rem,7.5vw,7rem)]" />
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => scrollBy(-1)}
+              aria-label="Scroll left"
+              className="flex h-12 w-12 items-center justify-center rounded-full border border-mist transition hover:border-ink"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <button
+              onClick={() => scrollBy(1)}
+              aria-label="Scroll right"
+              className="flex h-12 w-12 items-center justify-center rounded-full bg-ink text-white transition hover:bg-cobalt"
+            >
+              <ArrowRight className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="relative mt-10 flex items-center gap-2 overflow-x-auto no-scrollbar">
+          {EXPLORATION_MODES.map((m) => {
+            const active = mode === m.id;
+            return (
+              <button
+                key={m.id}
+                onClick={() => setMode(m.id)}
+                className="relative shrink-0 rounded-full px-5 py-2.5 text-[15px] font-medium transition-colors"
+                style={{ color: active ? '#fff' : undefined }}
+              >
+                {active ? (
+                  <motion.span
+                    layoutId="browse-pill"
+                    className="absolute inset-0 rounded-full bg-ink"
+                    transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+                  />
+                ) : (
+                  <span className="absolute inset-0 rounded-full border border-mist" />
+                )}
+                <span className="relative">{m.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        ref={scroller}
+        className="no-scrollbar mt-10 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-4 [scroll-padding-inline:max(1.25rem,calc((100vw-1480px)/2+2rem))] sm:px-8 xl:px-[max(2rem,calc((100vw-1480px)/2+2rem))]"
+      >
+        <AnimatePresence mode="popLayout">
+          {items.map((d, i) => (
+            <motion.button
+              layout
+              key={d.id}
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94 }}
+              transition={{ duration: 0.55, delay: i * 0.03, ease: EASE }}
+              onClick={() => onOpen(d)}
+              className="group relative aspect-[3/4] w-[min(78vw,360px)] shrink-0 snap-start overflow-hidden rounded-[28px] bg-fog text-left"
+            >
+              <ProgressiveImage
+                src={sized(d.heroImage, 960)}
+                fallbackSrc={d.thumbnailImage}
+                alt={d.name}
+                className="absolute inset-0 h-full w-full"
+                imgClassName="transition-transform duration-[900ms] ease-out group-hover:scale-[1.07]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/10" />
+              <span className="absolute left-4 top-4 rounded-full bg-white/90 px-3 py-1 text-xs font-medium capitalize text-ink backdrop-blur">
+                {d.primaryCategory}
+              </span>
+              <span className="absolute right-4 top-4 flex h-10 w-10 translate-y-2 items-center justify-center rounded-full bg-white text-ink opacity-0 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+                <ArrowUpRight className="h-5 w-5" />
+              </span>
+              <div className="absolute inset-x-0 bottom-0 p-6 text-white">
+                <p className="text-sm text-white/75">{d.country}</p>
+                <h3 className="mt-1 text-[1.65rem] font-semibold leading-[1.05] tracking-[-0.03em]">{d.name}</h3>
+                <p className="mt-2 line-clamp-2 max-h-0 overflow-hidden text-sm leading-snug text-white/80 opacity-0 transition-all duration-500 group-hover:max-h-16 group-hover:opacity-100">
+                  {d.shortIntro}
+                </p>
+              </div>
+            </motion.button>
+          ))}
+        </AnimatePresence>
+      </div>
+    </section>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/* Journey: pinned section that scrolls sideways                        */
+/* ------------------------------------------------------------------ */
+const Journey: React.FC<{ onOpen: (d: DestinationSummary) => void }> = ({ onOpen }) => {
+  const wonders = useMemo(() => DESTINATIONS_INDEX.filter((d) => d.wonder).slice(0, 6), []);
+  const sectionRef = useRef<HTMLElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+  const [pinned, setPinned] = useState(() => window.innerWidth >= 900);
+  const [vh, setVh] = useState(() => window.innerHeight);
+
+  useEffect(() => {
+    const measure = () => {
+      setPinned(window.innerWidth >= 900);
+      setVh(window.innerHeight);
+      if (trackRef.current) {
+        setShift(Math.max(0, trackRef.current.scrollWidth - window.innerWidth));
+      }
+    };
+    measure();
+    const t = window.setTimeout(measure, 400);
+    window.addEventListener('resize', measure);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('resize', measure);
+    };
+  }, [wonders.length]);
+
+  const { scrollYProgress } = useScroll({ target: sectionRef, offset: ['start start', 'end end'] });
+  const x = useTransform(scrollYProgress, [0, 1], [0, -shift]);
+  const bar = useSpring(scrollYProgress, { stiffness: 120, damping: 30 });
+
+  return (
+    <section
+      id="journey"
+      ref={sectionRef}
+      className="relative bg-fog"
+      style={pinned ? { height: shift + vh } : undefined}
+    >
+      <div className={pinned ? 'sticky top-0 flex h-screen flex-col overflow-hidden' : 'py-24'}>
+        <div className="mx-auto w-full max-w-[1480px] px-5 pt-24 sm:px-8 lg:pt-28">
+          <div className="flex items-end justify-between gap-6">
+            <div>
+              <SectionIndex n="02" label="Wonders" />
+              <h2 className="mt-4 text-[clamp(2.4rem,5.4vw,5rem)] font-bold leading-[0.95] tracking-[-0.05em]">
+                Six places that stop
+                <br />
+                people mid-sentence.
+              </h2>
+            </div>
+            <p className="hidden text-sm text-slate lg:block">
+              {pinned ? 'Keep scrolling, it moves sideways' : 'Swipe sideways'}
+            </p>
+          </div>
+        </div>
+
+        <div className={pinned ? 'relative mt-8 flex flex-1 items-center' : 'mt-10 overflow-x-auto no-scrollbar'}>
+          <motion.div
+            ref={trackRef}
+            style={pinned ? { x } : undefined}
+            className="flex gap-6 px-5 sm:px-8 xl:pl-[max(2rem,calc((100vw-1480px)/2+2rem))] xl:pr-24"
+          >
+            {wonders.map((d, i) => (
+              <article
+                key={d.id}
+                className="group relative grid h-[min(54vh,520px)] w-[min(86vw,980px)] shrink-0 grid-cols-12 overflow-hidden rounded-[32px] bg-white max-md:h-auto max-md:grid-cols-1"
+              >
+                <div className="relative col-span-7 overflow-hidden max-md:h-64">
+                  <ProgressiveImage
+                    src={sized(d.heroImage, 1280)}
+                    fallbackSrc={d.thumbnailImage}
+                    alt={d.name}
+                    className="absolute inset-0 h-full w-full"
+                    imgClassName="transition-transform duration-[1200ms] ease-out group-hover:scale-[1.05]"
+                  />
+                </div>
+                <div className="col-span-5 flex flex-col justify-between p-8 max-md:gap-8">
+                  <div className="flex items-start justify-between">
+                    <span className="tnum text-[clamp(3.2rem,6vw,5.5rem)] font-bold leading-none tracking-[-0.06em] text-cobalt">
+                      {String(i + 1).padStart(2, '0')}
+                    </span>
+                    <span className="rounded-full bg-fog px-3 py-1 text-xs font-medium capitalize text-slate">
+                      {d.primaryCategory}
+                    </span>
+                  </div>
+                  <div>
+                    <p className="text-sm text-slate">
+                      {d.country}, {d.region}
+                    </p>
+                    <h3 className="mt-2 text-[clamp(1.8rem,3vw,2.7rem)] font-semibold leading-[1.02] tracking-[-0.035em]">
+                      {d.name}
+                    </h3>
+                    <p className="mt-3 line-clamp-3 font-serif text-[17px] leading-snug text-slate">{d.shortIntro}</p>
+                    <button
+                      onClick={() => onOpen(d)}
+                      className="mt-6 inline-flex items-center gap-2 rounded-full bg-ink px-5 py-3 text-sm font-semibold text-white transition hover:bg-cobalt"
+                    >
+                      Present this place <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+            <div className="w-6 shrink-0 md:w-24" />
+          </motion.div>
+        </div>
+
+        {pinned && (
+          <div className="mx-auto mb-10 w-full max-w-[1480px] px-8">
+            <div className="h-[3px] w-full rounded-full bg-mist">
+              <motion.div className="h-full origin-left rounded-full bg-cobalt" style={{ scaleX: bar }} />
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/* Continent index with cursor-following preview                        */
+/* ------------------------------------------------------------------ */
+const ContinentIndex: React.FC<{ onEnter: (id: ContinentId) => void }> = ({ onEnter }) => {
+  const [hovered, setHovered] = useState<ContinentId | null>(null);
+  const mx = useMotionValue(0);
+  const my = useMotionValue(0);
+  const sx = useSpring(mx, { stiffness: 220, damping: 26 });
+  const sy = useSpring(my, { stiffness: 220, damping: 26 });
+  const hoveredMeta = CONTINENTS.find((c) => c.id === hovered);
+
+  return (
+    <section
+      id="continents"
+      className="relative bg-white py-24 sm:py-32"
+      onMouseMove={(e) => {
+        mx.set(e.clientX);
+        my.set(e.clientY);
+      }}
+    >
+      <div className="mx-auto max-w-[1480px] px-5 sm:px-8">
+        <SectionIndex n="03" label="Enter by continent" />
+        <ul className="mt-10 border-t border-ink">
+          {CONTINENTS.map((c) => {
+            const count = DESTINATIONS_INDEX.filter((d) => d.continentId === c.id).length;
+            const active = hovered === c.id;
+            return (
+              <li key={c.id} className="border-b border-mist">
+                <button
+                  onClick={() => onEnter(c.id)}
+                  onMouseEnter={() => setHovered(c.id)}
+                  onMouseLeave={() => setHovered(null)}
+                  onFocus={() => setHovered(c.id)}
+                  onBlur={() => setHovered(null)}
+                  className="group flex w-full items-center justify-between gap-6 py-5 text-left sm:py-7"
+                >
+                  <span
+                    className="text-[clamp(2.6rem,8.5vw,8rem)] font-bold leading-[0.95] tracking-[-0.055em] transition-all duration-500"
+                    style={{
+                      transform: active ? 'translateX(2vw)' : 'none',
+                      color: hovered && !active ? '#c3cddd' : undefined,
+                    }}
+                  >
+                    {c.name}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-5">
+                    <span className="tnum hidden text-right text-sm text-slate sm:block">
+                      {count} {count === 1 ? 'place' : 'places'}
+                    </span>
+                    <span className="flex h-12 w-12 items-center justify-center rounded-full border border-mist transition group-hover:border-cobalt group-hover:bg-cobalt group-hover:text-white sm:h-14 sm:w-14">
+                      <ArrowUpRight className="h-5 w-5" />
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      {/* Cursor-following preview (desktop) */}
+      <AnimatePresence>
+        {hoveredMeta && (
+          <motion.div
+            key="preview"
+            initial={{ opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            transition={{ duration: 0.3, ease: EASE }}
+            className="pointer-events-none fixed left-0 top-0 z-30 hidden h-[260px] w-[200px] overflow-hidden rounded-3xl shadow-[0_30px_60px_-20px_rgba(12,27,51,0.5)] lg:block"
+            style={{ x: sx, y: sy, translateX: '-50%', translateY: '-55%' }}
+          >
+            <AnimatePresence mode="popLayout">
+              <motion.img
+                key={hoveredMeta.id}
+                src={sized(hoveredMeta.heroImage, 500)}
+                alt=""
+                initial={{ opacity: 0, scale: 1.2 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.45 }}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/* Homepage                                                             */
+/* ------------------------------------------------------------------ */
+export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, onPreviewDestination }) => {
+  const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [introDone, setIntroDone] = useState(() => {
+    try {
+      return reduceMotion || sessionStorage.getItem('wander-intro') === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [heroSearch, setHeroSearch] = useState('');
+  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
+  const heroRef = useRef<HTMLElement>(null);
+  const heroInView = useInView(heroRef, { margin: '200px 0px 200px 0px' });
+  const clock = useClock();
+
+  const finishIntro = useMemo(
+    () => () => {
+      try {
+        sessionStorage.setItem('wander-intro', '1');
+      } catch {
+        /* ignore */
+      }
+      setIntroDone(true);
+    },
     []
   );
 
-  const handleHeroSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onOpenSearch(heroSearch);
-  };
+  // Smooth scrolling
+  useEffect(() => {
+    if (reduceMotion) return;
+    const lenis = new Lenis({ lerp: 0.1, wheelMultiplier: 0.95 });
+    let raf = 0;
+    const loop = (t: number) => {
+      lenis.raf(t);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      lenis.destroy();
+    };
+  }, [reduceMotion]);
+
+  useEffect(() => {
+    const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Hold the page still while the intro plays
+  useEffect(() => {
+    if (introDone) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [introDone]);
+
+  const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end end'] });
+
+  const clip = useTransform(scrollYProgress, (p) => {
+    const g = heroGeometry(size.w, size.h, p);
+    return `circle(${g.r.toFixed(1)}px at ${g.cx.toFixed(1)}px ${g.cy.toFixed(1)}px)`;
+  });
+  const ringTransform = useTransform(scrollYProgress, (p) => {
+    const g = heroGeometry(size.w, size.h, p);
+    const R = g.r + 18;
+    return `translate(${(g.cx - R).toFixed(1)}px, ${(g.cy - R).toFixed(1)}px)`;
+  });
+  const ringSize = useTransform(scrollYProgress, (p) => heroGeometry(size.w, size.h, p).r * 2 + 36);
+  const ringOpacity = useTransform(scrollYProgress, [0, 0.25], [1, 0]);
+  const textOpacity = useTransform(scrollYProgress, [0, 0.22], [1, 0]);
+  const textY = useTransform(scrollYProgress, [0, 0.22], [0, -60]);
+  const ctaOpacity = useTransform(scrollYProgress, [0.74, 0.92], [0, 1]);
+  const ctaY = useTransform(scrollYProgress, [0.74, 0.92], [30, 0]);
+  const hintOpacity = useTransform(scrollYProgress, [0, 0.08], [1, 0]);
+  const ctaEvents = useTransform(scrollYProgress, (p) => (p > 0.85 ? 'auto' : 'none'));
+
+  const quick = ['Machu Picchu', 'Kyoto', 'Petra', 'Victoria Falls'].map((label) =>
+    DESTINATIONS_INDEX.find((d) => d.name.toLowerCase().includes(label.toLowerCase()))
+  );
 
   return (
-    <div className="relative min-h-screen bg-[#040914] text-slate-50">
-      {/* ================================================================= */}
-      {/* 1. HERO SECTION — ENTRANCE TO THE WORLD                           */}
-      {/* ================================================================= */}
-      <section className="relative flex min-h-[96vh] items-center justify-center overflow-hidden px-4 pt-24 pb-20 sm:px-6 lg:px-12">
-        {/* Cinematic Crossfading Landscape Backdrops */}
-        <div className="absolute inset-0 z-0">
-          <AnimatePresence mode="sync">
-            <motion.div
-              key={activeHero.id}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 1.6, ease: 'easeInOut' }}
-              className="absolute inset-0"
-            >
-              <img
-                src={activeHero.heroImage}
-                alt={activeHero.name}
-                className="h-full w-full object-cover animate-ken-burns"
-              />
-            </motion.div>
-          </AnimatePresence>
+    <div className="relative bg-white text-ink">
+      {!introDone && <Preloader onDone={finishIntro} />}
 
-          {/* Midnight Navy Atmospheric Overlays */}
-          <div className="absolute inset-0 bg-gradient-to-b from-[#040914]/75 via-[#061126]/45 to-[#040914]" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#040914]/80 via-transparent to-[#040914]/65" />
-          <div className="absolute inset-0 cartographic-grid opacity-30 mix-blend-screen pointer-events-none" />
-        </div>
-
-        {/* Center Hero Composition */}
-        <div className="relative z-10 mx-auto flex max-w-4xl flex-col items-center text-center">
+      {/* ============================ HERO ============================ */}
+      <section ref={heroRef} className="relative" style={{ height: '280vh' }}>
+        <div className="sticky top-0 h-screen overflow-hidden bg-white">
+          {/* Ring around the porthole */}
           <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            className="mb-6 inline-flex items-center gap-2.5 rounded-full glass-pill px-4 py-1.5"
+            aria-hidden
+            className="pointer-events-none absolute left-0 top-0 rounded-full border border-ink/15"
+            style={{ transform: ringTransform, width: ringSize, height: ringSize, opacity: ringOpacity }}
+          />
+
+          {/* The Earth porthole */}
+          <motion.div
+            data-nav-dark
+            className="absolute inset-0"
+            style={{
+              clipPath: clip,
+              WebkitClipPath: clip,
+              background: 'radial-gradient(ellipse at 50% 45%, #0c1d42 0%, #060d20 50%, #02040b 100%)',
+            }}
           >
-            <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_10px_#38BDF8]" />
-            <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-sky-200">
-              Interactive 3D Digital Atlas · 6 Continents · 20 Horizons
+            <HeroEarth progress={scrollYProgress} active={heroInView && introDone} />
+          </motion.div>
+
+          {/* Headline block */}
+          <motion.div
+            style={{ opacity: textOpacity, y: textY }}
+            className="pointer-events-none absolute inset-0 flex flex-col justify-center px-5 pt-16 sm:px-8"
+          >
+            <div className="pointer-events-auto mx-auto w-full max-w-[1480px] max-md:-mt-[28vh]">
+              <h1 className="text-[clamp(3.3rem,8.4vw,9.5rem)] font-bold leading-[0.9] tracking-[-0.06em]">
+                <Line show={introDone} delay={0.05}>
+                  Pick a place
+                </Line>
+                <Line show={introDone} delay={0.17}>
+                  <span className="font-serif font-light italic tracking-[-0.045em]">on Earth.</span>
+                </Line>
+              </h1>
+
+              <motion.div
+                initial={{ opacity: 0, y: 24 }}
+                animate={{ opacity: introDone ? 1 : 0, y: introDone ? 0 : 24 }}
+                transition={{ duration: 0.9, delay: 0.5, ease: EASE }}
+                className="mt-8 max-w-[34rem]"
+              >
+                <p className="font-serif text-[clamp(1.1rem,1.5vw,1.4rem)] leading-snug text-slate">
+                  Spin a real 3D globe, click a country, and watch it open as a presentation: geography, history,
+                  climate and how to get there.
+                </p>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onOpenSearch(heroSearch);
+                  }}
+                  className="mt-7 flex items-center rounded-full border border-mist bg-white p-1.5 pl-5 shadow-[0_12px_40px_-20px_rgba(12,27,51,0.35)] transition focus-within:border-ink"
+                >
+                  <Search className="h-4 w-4 shrink-0 text-slate" />
+                  <input
+                    value={heroSearch}
+                    onChange={(e) => setHeroSearch(e.target.value)}
+                    placeholder="Try Kyoto, waterfalls or Iceland"
+                    aria-label="Search places"
+                    className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[15px] placeholder:text-slate/70 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="shrink-0 rounded-full bg-ink px-5 py-3 text-sm font-semibold text-white transition hover:bg-cobalt"
+                  >
+                    Search
+                  </button>
+                </form>
+
+                <div className="mt-5 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-slate">Jump to</span>
+                  {quick.map(
+                    (d) =>
+                      d && (
+                        <button
+                          key={d.id}
+                          onClick={() => onPreviewDestination(d)}
+                          className="rounded-full border border-mist px-3.5 py-1.5 font-medium transition hover:border-ink"
+                        >
+                          {d.name.split(' & ')[0]}
+                        </button>
+                      )
+                  )}
+                </div>
+              </motion.div>
+            </div>
+          </motion.div>
+
+          {/* Live line, bottom (clock + counts) */}
+          <motion.div
+            style={{ opacity: hintOpacity }}
+            className="tnum pointer-events-none absolute inset-x-0 bottom-6 mx-auto flex max-w-[1480px] items-center justify-between px-5 text-[13px] text-slate sm:px-8"
+          >
+            <span>
+              UTC {clock} · {DESTINATIONS_INDEX.length} places · {CONTINENTS.length} continents
+            </span>
+            <span className="flex items-center gap-2">
+              Scroll
+              <motion.span
+                animate={{ y: [0, 6, 0] }}
+                transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+                className="inline-block"
+              >
+                ↓
+              </motion.span>
             </span>
           </motion.div>
 
-          <motion.h1
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.85, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-            className="font-display text-5xl font-medium leading-[1.02] tracking-tight text-white sm:text-7xl lg:text-[5.25rem]"
-          >
-            The Earth, Told as an{' '}
-            <span className="italic text-gradient-ice font-normal">
-              Unfolding Journey
-            </span>
-          </motion.h1>
-
-          <motion.p
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-6 max-w-2xl text-base leading-relaxed text-slate-200/90 sm:text-lg"
-          >
-            Spin the living globe, glide seamlessly from continental coastlines into
-            country sanctuaries, and step inside Earth’s most extraordinary places.
-          </motion.p>
-
-          {/* Central Destination Search Bar + Explore the Globe CTA */}
+          {/* Final call to action once the Earth fills the screen */}
           <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.85, delay: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-10 flex w-full max-w-2xl flex-col items-center gap-4 sm:flex-row"
+            style={{ opacity: ctaOpacity, y: ctaY, pointerEvents: ctaEvents }}
+            className="absolute inset-x-0 bottom-[9vh] flex flex-col items-center px-5 text-center text-white"
           >
-            <form
-              onSubmit={handleHeroSearchSubmit}
-              className="group relative flex w-full flex-1 items-center rounded-full glass-panel p-1.5 pl-5 transition-all focus-within:border-sky-400/55 focus-within:shadow-[0_0_40px_rgba(56,189,248,0.2)]"
-            >
-              <Search className="h-4 w-4 shrink-0 text-sky-300" />
-              <input
-                type="text"
-                value={heroSearch}
-                onChange={(e) => setHeroSearch(e.target.value)}
-                onFocus={() => {
-                  if (heroSearch.trim().length > 0) onOpenSearch(heroSearch);
-                }}
-                placeholder="Search Santorini, Banff, waterfalls, Alps..."
-                className="w-full bg-transparent px-3 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="shrink-0 rounded-full bg-white/10 px-4 py-2 text-xs font-medium text-sky-100 transition-colors hover:bg-sky-400 hover:text-slate-950"
-              >
-                Discover
-              </button>
-            </form>
-
+            <p className="text-[clamp(1.8rem,4vw,3.6rem)] font-bold leading-[1] tracking-[-0.045em]">
+              Choose any country to begin.
+            </p>
             <button
               onClick={() => onEnterGlobe()}
-              className="group relative flex w-full sm:w-auto shrink-0 items-center justify-center gap-2.5 overflow-hidden rounded-full bg-gradient-to-r from-sky-400 via-sky-300 to-blue-400 px-7 py-3.5 text-sm font-semibold text-slate-950 shadow-[0_0_40px_rgba(56,189,248,0.45)] transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_55px_rgba(56,189,248,0.7)]"
+              className="mt-6 inline-flex items-center gap-3 rounded-full bg-white px-8 py-4 text-base font-semibold text-ink transition hover:bg-cobalt hover:text-white"
             >
-              <Globe2 className="h-4 w-4 transition-transform duration-500 group-hover:rotate-45" />
-              <span>Explore the Globe</span>
-              <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+              Open the globe <ArrowRight className="h-5 w-5" />
             </button>
           </motion.div>
-
-          {/* Subtle Quick Jump Chips */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.4, duration: 0.7 }}
-            className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-300"
-          >
-            <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
-              Quick Coordinates:
-            </span>
-            {['Machu Picchu', 'Kyoto', 'Kirkjufell', 'Petra', 'Victoria Falls'].map((label) => {
-              const target = DESTINATIONS_INDEX.find((d) =>
-                d.name.toLowerCase().includes(label.toLowerCase())
-              );
-              if (!target) return null;
-              return (
-                <button
-                  key={target.id}
-                  onClick={() => onPreviewDestination(target)}
-                  className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-slate-200 transition-all hover:border-sky-300/45 hover:bg-sky-400/15 hover:text-white"
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </motion.div>
         </div>
+      </section>
 
-        {/* Bottom-Right Live Backdrop Telemetry Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5, duration: 0.7 }}
-          className="absolute bottom-6 right-4 z-10 hidden sm:flex items-center gap-3 rounded-2xl glass-pill p-2.5 pr-4 lg:bottom-10 lg:right-10"
-        >
-          <button
-            onClick={() => onPreviewDestination(activeHero)}
-            className="flex items-center gap-3 text-left group"
-          >
-            <ProgressiveImage
-              src={activeHero.thumbnailImage}
-              alt={activeHero.name}
-              className="h-12 w-16 rounded-xl"
-              priority
-            />
-            <div>
-              <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-sky-300">
-                <span>
-                  {activeHero.coords.lat.toFixed(2)}°, {activeHero.coords.lng.toFixed(2)}°
-                </span>
-              </div>
-              <div className="text-xs font-semibold text-white group-hover:text-sky-200 transition-colors">
-                {activeHero.name}
-              </div>
-              <div className="text-[11px] text-slate-400">{activeHero.country}</div>
-            </div>
+      <Ticker />
+      <Browse onOpen={onPreviewDestination} />
+      <Journey onOpen={onPreviewDestination} />
+      <ContinentIndex onEnter={(id) => onEnterGlobe(id)} />
+
+      {/* ============================ CLOSING ============================ */}
+      <section data-nav-dark className="bg-ink px-5 pb-10 pt-28 text-white sm:px-8 sm:pt-40">
+        <div className="mx-auto max-w-[1480px]">
+          <button onClick={() => onEnterGlobe()} className="group block text-left">
+            <span className="block text-[clamp(3.6rem,15vw,17rem)] font-bold leading-[0.86] tracking-[-0.065em] transition-transform duration-700 group-hover:translate-x-[1.2vw]">
+              Spin the
+              <br />
+              <span className="font-serif font-light italic tracking-[-0.05em]">Earth.</span>
+            </span>
+            <span className="mt-10 inline-flex items-center gap-3 rounded-full bg-white px-7 py-4 text-base font-semibold text-ink transition group-hover:bg-cobalt group-hover:text-white">
+              Open the globe <ArrowRight className="h-5 w-5" />
+            </span>
           </button>
 
-          <div className="ml-2 flex flex-col gap-1">
-            {HERO_BACKDROPS.map((item, idx) => (
-              <button
-                key={item.id}
-                onClick={() => setHeroIndex(idx)}
-                aria-label={`Show ${item.name}`}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  idx === heroIndex ? 'w-5 bg-sky-400' : 'w-1.5 bg-white/25 hover:bg-white/50'
-                }`}
-              />
-            ))}
-          </div>
-        </motion.div>
-      </section>
-
-      {/* ================================================================= */}
-      {/* 2. FEATURED HORIZONS — INTERACTIVE CATEGORY TABS                  */}
-      {/* ================================================================= */}
-      <section
-        id="featured-horizons"
-        className="relative mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-10"
-      >
-        <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.26em] text-sky-400">
-              01 · Curated Exploration Modes
+          <footer className="mt-24 flex flex-col justify-between gap-4 border-t border-white/15 pt-6 text-sm text-white/60 sm:flex-row">
+            <p>
+              Wander. An interactive atlas of {DESTINATIONS_INDEX.length} places across {CONTINENTS.length} continents.
             </p>
-            <h2 className="mt-2 font-display text-4xl font-medium text-white sm:text-5xl">
-              Discover by Geographical Character
-            </h2>
-          </div>
-          <p className="max-w-md text-sm leading-relaxed text-slate-400">
-            Filter destinations by terrain and heritage—or enter the interactive globe to
-            inspect every marker spatially across continents.
-          </p>
-        </div>
-
-        {/* Interactive Sliding Pill Tabs (inspired by modern showcase sites) */}
-        <div className="mt-8 flex items-center gap-1.5 overflow-x-auto pb-2 no-scrollbar">
-          {EXPLORATION_MODES.map((mode) => {
-            const isActive = activeMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                onClick={() => setActiveMode(mode.id)}
-                className={`relative flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-medium transition-colors ${
-                  isActive ? 'text-slate-950' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                {isActive && (
-                  <motion.span
-                    layoutId="home-mode-pill"
-                    transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-gradient-to-r from-sky-300 to-blue-400 shadow-[0_0_24px_rgba(56,189,248,0.45)]"
-                  />
-                )}
-                <span className="relative z-10 flex items-center gap-2">
-                  {MODE_ICON_MAP[mode.id]}
-                  <span>{mode.label}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Destination Cards Grid */}
-        <motion.div
-          layout
-          className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          <AnimatePresence mode="popLayout">
-            {filteredDestinations.map((dest, idx) => (
-              <motion.article
-                layout
-                key={dest.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96 }}
-                transition={{ duration: 0.45, delay: idx * 0.04 }}
-                onClick={() => onPreviewDestination(dest)}
-                className="group glass-card-hover relative flex h-[430px] cursor-pointer flex-col justify-end overflow-hidden rounded-3xl border border-sky-200/12 bg-[#071124]"
-              >
-                <ProgressiveImage
-                  src={dest.heroImage}
-                  alt={dest.name}
-                  className="absolute inset-0 h-full w-full"
-                  imgClassName="transition-transform duration-700 ease-out group-hover:scale-105"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#040914] via-[#040914]/45 to-transparent transition-opacity duration-500 group-hover:opacity-95" />
-
-                {/* Top Floating Telemetry */}
-                <div className="absolute inset-x-5 top-5 flex items-center justify-between gap-2">
-                  <span className="rounded-full glass-pill px-3 py-1 font-mono text-[10px] uppercase tracking-widest text-sky-200">
-                    {dest.primaryCategory}
-                  </span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onEnterGlobe(dest.continentId, dest);
-                    }}
-                    title="Locate on 3D Globe"
-                    className="flex items-center gap-1.5 rounded-full glass-pill px-3 py-1 text-[11px] font-medium text-slate-200 opacity-90 transition-all hover:border-sky-300/60 hover:bg-sky-400/20 hover:text-white"
-                  >
-                    <Globe2 className="h-3 w-3 text-sky-300" />
-                    <span>Locate</span>
-                  </button>
-                </div>
-
-                {/* Card Content */}
-                <div className="relative z-10 p-6">
-                  <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-sky-300">
-                    <MapPin className="h-3.5 w-3.5" />
-                    <span>
-                      {dest.country} · {dest.elevation}
-                    </span>
-                  </div>
-                  <h3 className="mt-1.5 font-display text-3xl font-medium text-white transition-colors group-hover:text-sky-200">
-                    {dest.name}
-                  </h3>
-                  <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-300">
-                    {dest.shortIntro}
-                  </p>
-                  <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-sky-300 opacity-85 transition-all group-hover:translate-x-1 group-hover:opacity-100">
-                    <span>Preview Destination</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </div>
-                </div>
-              </motion.article>
-            ))}
-          </AnimatePresence>
-        </motion.div>
-      </section>
-
-      {/* ================================================================= */}
-      {/* 3. REMARKABLE NATURAL WONDERS — EDITORIAL SHOWCASE                */}
-      {/* ================================================================= */}
-      <section
-        id="natural-wonders"
-        className="relative border-y border-sky-200/10 bg-gradient-to-b from-[#050d1e] via-[#07152e] to-[#040914] py-24"
-      >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-10">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.26em] text-sky-400">
-                02 · Extraordinary Earth
-              </p>
-              <h2 className="mt-2 font-display text-4xl font-medium text-white sm:text-5xl">
-                Remarkable Natural & Cultural Wonders
-              </h2>
-            </div>
+            <p>Earth imagery: NASA Blue Marble. Borders: Natural Earth.</p>
             <button
-              onClick={() => onEnterGlobe()}
-              className="inline-flex items-center gap-2 self-start rounded-full border border-sky-300/30 bg-sky-400/10 px-5 py-2.5 text-xs font-semibold text-sky-200 transition-all hover:bg-sky-400/20 hover:text-white"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="text-left text-white transition hover:text-white/70 sm:text-right"
             >
-              <span>View All 20 on Earth</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              Back to top ↑
             </button>
-          </div>
-
-          <div className="mt-12 grid gap-5 lg:grid-cols-12">
-            {wonders.map((wonder, i) => {
-              const spanClass =
-                i === 0 || i === 5
-                  ? 'lg:col-span-7 h-[360px] sm:h-[420px]'
-                  : 'lg:col-span-5 h-[360px] sm:h-[420px]';
-              return (
-                <motion.div
-                  key={wonder.id}
-                  initial={{ opacity: 0, y: 24 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.2 }}
-                  transition={{ duration: 0.6, delay: (i % 2) * 0.1 }}
-                  onClick={() => onPreviewDestination(wonder)}
-                  className={`group glass-card-hover relative cursor-pointer overflow-hidden rounded-3xl border border-sky-200/12 ${spanClass}`}
-                >
-                  <ProgressiveImage
-                    src={wonder.heroImage}
-                    alt={wonder.name}
-                    className="absolute inset-0 h-full w-full"
-                    imgClassName="transition-transform duration-700 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#040914] via-[#040914]/35 to-transparent" />
-
-                  <div className="absolute inset-x-6 bottom-6 z-10 flex items-end justify-between gap-4">
-                    <div>
-                      <span className="font-mono text-[11px] uppercase tracking-widest text-sky-300">
-                        {wonder.region} · {wonder.country}
-                      </span>
-                      <h3 className="mt-1 font-display text-3xl font-medium text-white sm:text-4xl">
-                        {wonder.name}
-                      </h3>
-                      <p className="mt-2 max-w-lg text-sm text-slate-300 line-clamp-2">
-                        {wonder.shortIntro}
-                      </p>
-                    </div>
-                    <span className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-sky-300/30 bg-sky-400/15 text-sky-200 transition-all duration-300 group-hover:scale-110 group-hover:bg-sky-400 group-hover:text-slate-950">
-                      <ArrowRight className="h-4 w-4" />
-                    </span>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
+          </footer>
         </div>
-      </section>
-
-      {/* ================================================================= */}
-      {/* 4. CONTINENTS SHOWCASE — FLY DIRECTLY TO A REGION                 */}
-      {/* ================================================================= */}
-      <section
-        id="continents-showcase"
-        className="mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:px-10"
-      >
-        <div className="max-w-2xl">
-          <p className="font-mono text-xs uppercase tracking-[0.26em] text-sky-400">
-            03 · Regional Atlas
-          </p>
-          <h2 className="mt-2 font-display text-4xl font-medium text-white sm:text-5xl">
-            Enter by Continent
-          </h2>
-          <p className="mt-3 text-sm leading-relaxed text-slate-400">
-            Select any landmass to rotate the 3D globe directly to its coordinates and
-            transition into its interactive cartographic map.
-          </p>
-        </div>
-
-        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {CONTINENTS.map((continent, idx) => {
-            const count = DESTINATIONS_INDEX.filter(
-              (d) => d.continentId === continent.id
-            ).length;
-            return (
-              <motion.button
-                key={continent.id}
-                initial={{ opacity: 0, y: 18 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: 0.5, delay: idx * 0.06 }}
-                onClick={() => onEnterGlobe(continent.id)}
-                className="group glass-card-hover relative flex h-72 flex-col justify-between overflow-hidden rounded-3xl border border-sky-200/12 p-6 text-left"
-              >
-                <ProgressiveImage
-                  src={continent.heroImage}
-                  alt={continent.name}
-                  className="absolute inset-0 h-full w-full"
-                  imgClassName="opacity-55 transition-all duration-700 group-hover:scale-105 group-hover:opacity-75"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#040914] via-[#061226]/70 to-[#040914]/40" />
-
-                <div className="relative z-10 flex items-center justify-between">
-                  <span className="rounded-full glass-pill px-3 py-1 font-mono text-[10px] uppercase tracking-widest text-sky-200">
-                    {count} Curated Horizons
-                  </span>
-                  <Globe2 className="h-5 w-5 text-sky-300/80 transition-transform duration-500 group-hover:rotate-45 group-hover:text-sky-300" />
-                </div>
-
-                <div className="relative z-10">
-                  <h3 className="font-display text-3xl font-medium text-white">
-                    {continent.name}
-                  </h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-300 line-clamp-2">
-                    {continent.tagline}
-                  </p>
-                  <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300 group-hover:translate-x-1 transition-transform">
-                    <span>Explore {continent.name}</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </div>
-                </div>
-              </motion.button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* ================================================================= */}
-      {/* 5. CLOSING INVITATION TO THE GLOBE                                */}
-      {/* ================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 pb-24 sm:px-6 lg:px-10">
-        <div className="relative overflow-hidden rounded-[2.25rem] border border-sky-300/20 bg-gradient-to-br from-[#0b1f42] via-[#08152d] to-[#040914] p-10 sm:p-16 text-center">
-          <div className="absolute inset-0 cartographic-grid opacity-40 pointer-events-none" />
-          <div className="relative z-10 mx-auto max-w-2xl">
-            <span className="inline-flex items-center gap-2 rounded-full glass-pill px-4 py-1 font-mono text-[11px] uppercase tracking-[0.22em] text-sky-300">
-              Ready for Departure
-            </span>
-            <h2 className="mt-5 font-display text-4xl font-medium text-white sm:text-6xl">
-              Step Inside the 3D Earth
-            </h2>
-            <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
-              Rotate the globe, filter by peaks, waterfalls, or ancient cities, and zoom
-              smoothly from continental borders into each destination’s full documentary.
-            </p>
-            <button
-              onClick={() => onEnterGlobe()}
-              className="mt-8 inline-flex items-center gap-3 rounded-full bg-gradient-to-r from-sky-400 to-blue-500 px-8 py-4 text-sm font-semibold text-slate-950 shadow-[0_0_45px_rgba(56,189,248,0.45)] transition-all duration-300 hover:scale-[1.03]"
-            >
-              <Globe2 className="h-5 w-5" />
-              <span>Launch Interactive Globe</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <footer className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 text-xs text-slate-500 sm:flex-row">
-          <div className="flex items-center gap-2 text-slate-300">
-            <Compass className="h-4 w-4 text-sky-400" />
-            <span className="font-semibold tracking-[0.2em] uppercase">Wander</span>
-            <span className="text-slate-500">· Interactive World Exploration Platform</span>
-          </div>
-          <p className="font-mono text-[11px] text-slate-500">
-            Natural Earth Vector Cartography · Modular Static Architecture
-          </p>
-        </footer>
       </section>
     </div>
   );

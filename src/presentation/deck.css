@@ -1,0 +1,271 @@
+/* ------------------------------------------------------------------
+   Presentation stage
+   --u is 1% of the stage width on a 16:9 screen. Everything inside a
+   slide is sized in --u so the layout scales like a real slide deck.
+   ------------------------------------------------------------------ */
+.deck {
+  --u: min(1vw, 1.78vh);
+  --cbg: #ffffff;
+  --cfg: #0c1b33;
+  --cmuted: rgba(12, 27, 51, 0.55);
+  --cline: rgba(12, 27, 51, 0.14);
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: hidden;
+  background: #fff;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  user-select: none;
+}
+.deck[data-theme="dark"] {
+  --cbg: #0c1b33;
+  --cfg: #ffffff;
+  --cmuted: rgba(255, 255, 255, 0.62);
+  --cline: rgba(255, 255, 255, 0.2);
+}
+@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  .deck {
+    --u: 2.3vw;
+  }
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  --muted: var(--color-slate);
+  --line: rgba(12, 27, 51, 0.12);
+  background: #fff;
+  color: var(--color-ink);
+}
+.slide--fog {
+  background: var(--color-fog);
+}
+.slide--ink {
+  background: var(--color-ink);
+  color: #fff;
+  --muted: rgba(255, 255, 255, 0.62);
+  --line: rgba(255, 255, 255, 0.16);
+}
+.slide--image {
+  background: #08111f;
+  color: #fff;
+  --muted: rgba(255, 255, 255, 0.72);
+  --line: rgba(255, 255, 255, 0.25);
+}
+
+.slide-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  max-width: calc(var(--u) * 100);
+  margin: 0 auto;
+  padding: calc(var(--u) * 7.2) calc(var(--u) * 6) calc(var(--u) * 9);
+}
+@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  .slide {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .slide-inner {
+    height: auto;
+    min-height: 100%;
+    justify-content: flex-start;
+    padding: 76px 22px 110px;
+  }
+}
+
+/* Typography ------------------------------------------------------- */
+.t-display {
+  font-weight: 700;
+  font-size: min(calc(var(--u) * 9.4), 15vw);
+  line-height: 0.93;
+  letter-spacing: -0.04em;
+}
+.t-h1 {
+  font-weight: 600;
+  font-size: min(calc(var(--u) * 4.3), 9vw);
+  line-height: 1.02;
+  letter-spacing: -0.032em;
+}
+.t-h2 {
+  font-weight: 600;
+  font-size: min(calc(var(--u) * 2.3), 6.4vw);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.t-h3 {
+  font-weight: 600;
+  font-size: max(calc(var(--u) * 1.5), 17px);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.t-lead {
+  font-family: var(--font-serif);
+  font-size: max(calc(var(--u) * 1.72), 18px);
+  line-height: 1.42;
+}
+.t-body {
+  font-family: var(--font-serif);
+  font-size: max(calc(var(--u) * 1.3), 15.5px);
+  line-height: 1.58;
+}
+.t-small {
+  font-size: max(calc(var(--u) * 1.05), 13px);
+  line-height: 1.45;
+}
+.t-muted {
+  color: var(--muted);
+}
+.t-stat {
+  font-weight: 600;
+  font-size: max(calc(var(--u) * 1.9), 20px);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.t-big-num {
+  font-weight: 600;
+  font-size: min(calc(var(--u) * 5.4), 14vw);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.rule {
+  height: 1px;
+  background: var(--line);
+}
+.mask-line {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+
+/* Layout helpers --------------------------------------------------- */
+.cols-2 {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: calc(var(--u) * 5);
+  align-items: center;
+}
+.cols-2--even {
+  grid-template-columns: 1fr 1fr;
+}
+.cols-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(var(--u) * 2.4);
+}
+@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  .cols-2,
+  .cols-2--even,
+  .cols-3 {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+
+.media-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: calc(var(--u) * 1.4);
+  background: #dfe6f2;
+}
+.slide--ink .media-frame,
+.slide--image .media-frame {
+  background: #16264a;
+}
+
+/* Chrome buttons --------------------------------------------------- */
+.deck-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  min-width: 40px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  color: var(--cfg);
+  background: transparent;
+  border: 1px solid var(--cline);
+  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 8px;
+}
+.deck-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cfg) 10%, transparent);
+  border-color: var(--cfg);
+}
+.deck-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.deck-btn--solid {
+  background: var(--cfg);
+  color: var(--color-ink);
+  border-color: var(--cfg);
+}
+.deck[data-theme="light"] .deck-btn--solid {
+  background: var(--color-ink);
+  color: #fff;
+}
+.deck-btn--solid:hover:not(:disabled) {
+  background: var(--cfg);
+  opacity: 0.88;
+}
+
+.slide-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 22px;
+  border-radius: 9999px;
+  font-weight: 600;
+  font-size: max(calc(var(--u) * 1.05), 14px);
+  background: var(--color-cobalt);
+  color: #fff;
+  transition: transform 0.25s, background 0.25s;
+}
+.slide-cta:hover {
+  background: #1640d6;
+  transform: translateY(-2px);
+}
+.slide-cta--ghost {
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--line);
+}
+.slide-cta--ghost:hover {
+  background: transparent;
+  border-color: currentColor;
+}
+
+@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  .itinerary-grid,
+  .gallery-grid {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: none !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+  .gallery-grid > * {
+    grid-row: auto !important;
+    aspect-ratio: 16 / 10;
+  }
+}
+
+@media (max-width: 860px), (max-aspect-ratio: 1/1) {
+  .deck-fade-t {
+    background: linear-gradient(to bottom, var(--cbg) 55%, transparent);
+  }
+  .deck-fade-b {
+    background: linear-gradient(to top, var(--cbg) 55%, transparent);
+  }
+}
