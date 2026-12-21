@@ -61,6 +61,14 @@ const earthFragment = /* glsl */ `
     float dayMix = smoothstep(-0.14, 0.24, geo);
 
     vec3 day = texture2D(uDay, vUv).rgb;
+    // Unsharp mask for crisper coastlines and terrain
+    vec2 px = vec2(1.0 / 4096.0, 1.0 / 2048.0);
+    vec3 soft = (texture2D(uDay, vUv + vec2(px.x, 0.0)).rgb + texture2D(uDay, vUv - vec2(px.x, 0.0)).rgb
+      + texture2D(uDay, vUv + vec2(0.0, px.y)).rgb + texture2D(uDay, vUv - vec2(0.0, px.y)).rgb) * 0.25;
+    day = clamp(day + (day - soft) * 0.6, 0.0, 1.0);
+    day = mix(day, day * vec3(0.8, 1.15, 1.35) + vec3(0.0, 0.02, 0.05), water);
+    // Soft cloud shadows on the land
+    day *= 1.0 - 0.22 * smoothstep(0.34, 1.0, texture2D(uAux, vUv + vec2(0.003, 0.002)).g);
     vec3 dayCol = day * (0.46 + 0.92 * lit);
 
     // Sun glint on the ocean
@@ -76,11 +84,11 @@ const earthFragment = /* glsl */ `
 
     // Warm twilight band along the terminator
     float tw = exp(-pow(geo / 0.17, 2.0));
-    col += vec3(1.0, 0.46, 0.16) * tw * 0.09 * (0.35 + 0.65 * lit);
+    col += vec3(0.1, 0.75, 0.7) * tw * 0.09 * (0.35 + 0.65 * lit);
 
     // Atmospheric scattering on the limb
     float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    vec3 atmo = mix(vec3(0.20, 0.48, 1.0), vec3(1.0, 0.52, 0.28), tw * 0.6);
+    vec3 atmo = mix(vec3(0.20, 0.48, 1.0), vec3(0.25, 0.9, 0.8), tw * 0.6);
     col += atmo * fres * (0.22 + 0.78 * dayMix) * 0.9;
 
     // Vector overlays (premultiplied alpha)
@@ -190,7 +198,7 @@ export function createEarthRig(
   const group = new THREE.Group();
   const base = import.meta.env.BASE_URL ?? '/';
   const loader = new THREE.TextureLoader();
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const sun = new THREE.Vector3(1, 0.4, 1).normalize();
 
   const loaded: THREE.Texture[] = [];

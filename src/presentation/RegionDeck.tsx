@@ -187,7 +187,7 @@ export const RegionDeck: React.FC<RegionDeckProps> = ({ region, onClose, onOpenD
                       className="t-small"
                       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: `${u(0.7)} 0`, borderTop: '1px solid var(--line)' }}
                     >
-                      <span style={{ width: 9, height: 9, borderRadius: 99, background: '#ffb21e', flex: '0 0 auto' }} />
+                      <span style={{ width: 9, height: 9, borderRadius: 99, background: '#3ee0b4', flex: '0 0 auto' }} />
                       <span style={{ fontWeight: 600 }}>{p.name}</span>
                       <span className="t-muted" style={{ marginLeft: 'auto' }}>
                         {p.country}

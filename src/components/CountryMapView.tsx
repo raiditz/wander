@@ -96,11 +96,11 @@ export const CountryMapView: React.FC<CountryMapViewProps> = ({
               >
                 <circle
                   r={20}
-                  fill="#ffb21e"
+                  fill="#3ee0b4"
                   className="animate-beacon"
                   style={{ transformBox: 'fill-box', transformOrigin: 'center', opacity: 0.45 }}
                 />
-                <circle r={hovered ? 10 : 8} fill="#ffb21e" stroke="#fff" strokeWidth={3} style={{ transition: 'r .2s' }} />
+                <circle r={hovered ? 10 : 8} fill="#3ee0b4" stroke="#fff" strokeWidth={3} style={{ transition: 'r .2s' }} />
                 <g transform="translate(16,-4)">
                   <rect
                     y={-14}

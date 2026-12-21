@@ -73,7 +73,7 @@ const ClimateChart: React.FC<{ monthly: MonthlyClimate[] }> = ({ monthly }) => {
                       borderRadius: 999,
                       background: isActive
                         ? 'linear-gradient(180deg,#1e50ff,#6f93ff)'
-                        : 'linear-gradient(180deg,#ffb21e,#ffd98a)',
+                        : 'linear-gradient(180deg,#3ee0b4,#a5f3dc)',
                       transition: 'background .25s',
                     }}
                   />

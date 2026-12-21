@@ -8,6 +8,7 @@ import {
   useScroll,
   useSpring,
   useTransform,
+  type MotionValue,
 } from 'framer-motion';
 import Lenis from 'lenis';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Search } from 'lucide-react';
@@ -15,11 +16,11 @@ import { DESTINATIONS_INDEX, filterDestinationsByMode } from '../data/destinatio
 import { CONTINENTS, EXPLORATION_MODES } from '../data/geography';
 import type { ContinentId, DestinationSummary, ExplorationMode } from '../types/wander';
 import { sized } from '../utils/images';
-import { HeroEarth, heroGeometry } from './HeroEarth';
+import { ScrollGlobe } from './ScrollGlobe';
 import { ProgressiveImage } from './ProgressiveImage';
 
 interface HomepageProps {
-  onEnterGlobe: (focusContinent?: ContinentId, focusDestination?: DestinationSummary) => void;
+  onEnterGlobe: (focusContinent?: ContinentId, focusDestination?: DestinationSummary, instant?: boolean) => void;
   onOpenSearch: (initialQuery?: string) => void;
   onPreviewDestination: (destination: DestinationSummary) => void;
 }
@@ -113,15 +114,6 @@ const Line: React.FC<{ children: React.ReactNode; delay: number; show: boolean; 
     </motion.span>
   </span>
 );
-
-function useClock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(t);
-  }, []);
-  return now.toISOString().slice(11, 19);
-}
 
 const SectionIndex: React.FC<{ n: string; label: string }> = ({ n, label }) => (
   <p className="flex items-center gap-3 text-sm font-medium text-slate">
@@ -485,6 +477,26 @@ const ContinentIndex: React.FC<{ onEnter: (id: ContinentId) => void }> = ({ onEn
   );
 };
 
+/* Words light up as you scroll past them */
+const Word: React.FC<{ p: MotionValue<number>; i: number; n: number; children: string }> = ({ p, i, n, children }) => {
+  const opacity = useTransform(p, [i / n, (i + 1) / n], [0.14, 1]);
+  return <motion.span style={{ opacity }}>{children} </motion.span>;
+};
+const Manifesto: React.FC = () => {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.4'] });
+  const words = 'A map tells you where. We want you to know why: how the land rose, who settled it, when the rains come and how you get there.'.split(' ');
+  return (
+    <section className="bg-fog px-5 py-32 sm:px-8 sm:py-48">
+      <p ref={ref} className="mx-auto max-w-[1100px] text-[clamp(2rem,4.6vw,4.4rem)] font-semibold leading-[1.1] tracking-[-0.04em]">
+        {words.map((w, i) => (
+          <Word key={i} p={scrollYProgress} i={i} n={words.length}>{w}</Word>
+        ))}
+      </p>
+    </section>
+  );
+};
+
 /* ------------------------------------------------------------------ */
 /* Homepage                                                             */
 /* ------------------------------------------------------------------ */
@@ -498,10 +510,8 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
     }
   });
   const [heroSearch, setHeroSearch] = useState('');
-  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
-  const heroRef = useRef<HTMLElement>(null);
+  const heroRef = useRef<HTMLDivElement>(null);
   const heroInView = useInView(heroRef, { margin: '200px 0px 200px 0px' });
-  const clock = useClock();
 
   const finishIntro = useMemo(
     () => () => {
@@ -531,12 +541,6 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
     };
   }, [reduceMotion]);
 
-  useEffect(() => {
-    const onResize = () => setSize({ w: window.innerWidth, h: window.innerHeight });
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
   // Hold the page still while the intro plays
   useEffect(() => {
     if (introDone) return;
@@ -547,26 +551,6 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
     };
   }, [introDone]);
 
-  const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end end'] });
-
-  const clip = useTransform(scrollYProgress, (p) => {
-    const g = heroGeometry(size.w, size.h, p);
-    return `circle(${g.r.toFixed(1)}px at ${g.cx.toFixed(1)}px ${g.cy.toFixed(1)}px)`;
-  });
-  const ringTransform = useTransform(scrollYProgress, (p) => {
-    const g = heroGeometry(size.w, size.h, p);
-    const R = g.r + 18;
-    return `translate(${(g.cx - R).toFixed(1)}px, ${(g.cy - R).toFixed(1)}px)`;
-  });
-  const ringSize = useTransform(scrollYProgress, (p) => heroGeometry(size.w, size.h, p).r * 2 + 36);
-  const ringOpacity = useTransform(scrollYProgress, [0, 0.25], [1, 0]);
-  const textOpacity = useTransform(scrollYProgress, [0, 0.22], [1, 0]);
-  const textY = useTransform(scrollYProgress, [0, 0.22], [0, -60]);
-  const ctaOpacity = useTransform(scrollYProgress, [0.74, 0.92], [0, 1]);
-  const ctaY = useTransform(scrollYProgress, [0.74, 0.92], [30, 0]);
-  const hintOpacity = useTransform(scrollYProgress, [0, 0.08], [1, 0]);
-  const ctaEvents = useTransform(scrollYProgress, (p) => (p > 0.85 ? 'auto' : 'none'));
-
   const quick = ['Machu Picchu', 'Kyoto', 'Petra', 'Victoria Falls'].map((label) =>
     DESTINATIONS_INDEX.find((d) => d.name.toLowerCase().includes(label.toLowerCase()))
   );
@@ -575,35 +559,13 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
     <div className="relative bg-white text-ink">
       {!introDone && <Preloader onDone={finishIntro} />}
 
-      {/* ============================ HERO ============================ */}
-      <section ref={heroRef} className="relative" style={{ height: '280vh' }}>
-        <div className="sticky top-0 h-screen overflow-hidden bg-white">
-          {/* Ring around the porthole */}
-          <motion.div
-            aria-hidden
-            className="pointer-events-none absolute left-0 top-0 rounded-full border border-ink/15"
-            style={{ transform: ringTransform, width: ringSize, height: ringSize, opacity: ringOpacity }}
-          />
-
-          {/* The Earth porthole */}
-          <motion.div
-            data-nav-dark
-            className="absolute inset-0"
-            style={{
-              clipPath: clip,
-              WebkitClipPath: clip,
-              background: 'radial-gradient(ellipse at 50% 45%, #0c1d42 0%, #060d20 50%, #02040b 100%)',
-            }}
-          >
-            <HeroEarth progress={scrollYProgress} active={heroInView && introDone} />
-          </motion.div>
-
-          {/* Headline block */}
-          <motion.div
-            style={{ opacity: textOpacity, y: textY }}
-            className="pointer-events-none absolute inset-0 flex flex-col justify-center px-5 pt-16 sm:px-8"
-          >
-            <div className="pointer-events-auto mx-auto w-full max-w-[1480px] max-md:-mt-[28vh]">
+      <div ref={heroRef}>
+      <ScrollGlobe
+        active={heroInView && introDone}
+        onOpen={onPreviewDestination}
+        onEnter={() => onEnterGlobe(undefined, undefined, true)}
+        intro={
+          <>
               <h1 className="text-[clamp(3.3rem,8.4vw,9.5rem)] font-bold leading-[0.9] tracking-[-0.06em]">
                 <Line show={introDone} delay={0.05}>
                   Pick a place
@@ -619,7 +581,7 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
                 transition={{ duration: 0.9, delay: 0.5, ease: EASE }}
                 className="mt-8 max-w-[34rem]"
               >
-                <p className="font-serif text-[clamp(1.1rem,1.5vw,1.4rem)] leading-snug text-slate">
+                <p className="font-serif text-[clamp(1.1rem,1.5vw,1.4rem)] leading-snug text-white/75">
                   Spin a real 3D globe, click a country, and watch it open as a presentation: geography, history,
                   climate and how to get there.
                 </p>
@@ -629,7 +591,7 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
                     e.preventDefault();
                     onOpenSearch(heroSearch);
                   }}
-                  className="mt-7 flex items-center rounded-full border border-mist bg-white p-1.5 pl-5 shadow-[0_12px_40px_-20px_rgba(12,27,51,0.35)] transition focus-within:border-ink"
+                  className="mt-7 flex items-center text-ink rounded-full border border-mist bg-white p-1.5 pl-5 shadow-[0_12px_40px_-20px_rgba(12,27,51,0.35)] transition focus-within:border-ink"
                 >
                   <Search className="h-4 w-4 shrink-0 text-slate" />
                   <input
@@ -647,15 +609,15 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
                   </button>
                 </form>
 
-                <div className="mt-5 flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-slate">Jump to</span>
+                <div className="mt-5 flex flex-wrap items-center gap-2 text-sm text-white">
+                  <span className="text-white/70">Jump to</span>
                   {quick.map(
                     (d) =>
                       d && (
                         <button
                           key={d.id}
                           onClick={() => onPreviewDestination(d)}
-                          className="rounded-full border border-mist px-3.5 py-1.5 font-medium transition hover:border-ink"
+                          className="rounded-full border border-white/25 px-3.5 py-1.5 font-medium transition hover:border-white"
                         >
                           {d.name.split(' & ')[0]}
                         </button>
@@ -663,47 +625,12 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
                   )}
                 </div>
               </motion.div>
-            </div>
-          </motion.div>
+          </>
+        }
+      />
 
-          {/* Live line, bottom (clock + counts) */}
-          <motion.div
-            style={{ opacity: hintOpacity }}
-            className="tnum pointer-events-none absolute inset-x-0 bottom-6 mx-auto flex max-w-[1480px] items-center justify-between px-5 text-[13px] text-slate sm:px-8"
-          >
-            <span>
-              UTC {clock} · {DESTINATIONS_INDEX.length} places · {CONTINENTS.length} continents
-            </span>
-            <span className="flex items-center gap-2">
-              Scroll
-              <motion.span
-                animate={{ y: [0, 6, 0] }}
-                transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-                className="inline-block"
-              >
-                ↓
-              </motion.span>
-            </span>
-          </motion.div>
-
-          {/* Final call to action once the Earth fills the screen */}
-          <motion.div
-            style={{ opacity: ctaOpacity, y: ctaY, pointerEvents: ctaEvents }}
-            className="absolute inset-x-0 bottom-[9vh] flex flex-col items-center px-5 text-center text-white"
-          >
-            <p className="text-[clamp(1.8rem,4vw,3.6rem)] font-bold leading-[1] tracking-[-0.045em]">
-              Choose any country to begin.
-            </p>
-            <button
-              onClick={() => onEnterGlobe()}
-              className="mt-6 inline-flex items-center gap-3 rounded-full bg-white px-8 py-4 text-base font-semibold text-ink transition hover:bg-cobalt hover:text-white"
-            >
-              Open the globe <ArrowRight className="h-5 w-5" />
-            </button>
-          </motion.div>
-        </div>
-      </section>
-
+      </div>
+      <Manifesto />
       <Ticker />
       <Browse onOpen={onPreviewDestination} />
       <Journey onOpen={onPreviewDestination} />

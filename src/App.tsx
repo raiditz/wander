@@ -154,7 +154,7 @@ export function App() {
     navigate({ viewLevel: 'home', continentId: null, country: null, destination: null });
   };
 
-  const handleEnterGlobe = (focusContinent?: ContinentId, focusDest?: DestinationSummary) => {
+  const handleEnterGlobe = (focusContinent?: ContinentId, focusDest?: DestinationSummary, instant = false) => {
     setRegionDeck(null);
     setGlobeFocusContinent(focusContinent ?? null);
     setGlobeFocusDestination(focusDest ?? null);
@@ -163,7 +163,7 @@ export function App() {
       continentId: focusContinent ?? null,
       country: null,
       destination: null,
-    });
+    }, !instant);
   };
 
   const handleSelectContinent = (continentId: ContinentId) => {
@@ -265,7 +265,7 @@ export function App() {
       : route;
 
   return (
-    <div className="min-h-screen bg-white text-ink">
+    <div className={`min-h-screen text-ink ${underlying.viewLevel === 'globe' ? 'bg-space' : 'bg-white'}`}>
       <Navbar
         viewLevel={underlying.viewLevel}
         selectedContinent={selectedContinentMeta}
@@ -368,19 +368,24 @@ export function App() {
         onSelectContinent={(cid) => handleEnterGlobe(cid)}
       />
 
-      {/* Page curtain */}
-      <motion.div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 z-[180] bg-ink"
-        initial={false}
-        animate={{ y: curtain === 'cover' ? '0%' : curtain === 'reveal' ? '-101%' : '101%' }}
-        transition={{ duration: curtain === 'idle' ? 0 : 0.62, ease: [0.76, 0, 0.18, 1] }}
-        style={{ pointerEvents: curtain === 'idle' ? 'none' : 'auto' }}
-      >
-        <div className="flex h-full items-center justify-center text-[clamp(2rem,6vw,5rem)] font-bold tracking-[-0.05em] text-white/90">
-          wander
-        </div>
-      </motion.div>
+      {/* Page transition: three waves of water */}
+      {['#12a594', '#0b6bcb', '#06233d'].map((color, i) => (
+        <motion.div
+          key={color}
+          aria-hidden
+          className="fixed inset-x-0 -top-[10vh] flex h-[120vh] items-center justify-center rounded-[50%/8vh] text-[clamp(2rem,6vw,5rem)] font-bold tracking-[-0.05em] text-white"
+          style={{ background: color, zIndex: 180 + i, pointerEvents: curtain === 'idle' ? 'none' : 'auto' }}
+          initial={false}
+          animate={{ y: curtain === 'cover' ? '0%' : curtain === 'reveal' ? '-110%' : '110%' }}
+          transition={{
+            duration: curtain === 'idle' ? 0 : 0.5,
+            delay: curtain === 'idle' ? 0 : (curtain === 'cover' ? i : 2 - i) * 0.06,
+            ease: [0.76, 0, 0.18, 1],
+          }}
+        >
+          {i === 2 && 'wander'}
+        </motion.div>
+      ))}
     </div>
   );
 }
