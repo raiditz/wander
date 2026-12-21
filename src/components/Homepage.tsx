@@ -11,7 +11,7 @@ import {
   type MotionValue,
 } from 'framer-motion';
 import Lenis from 'lenis';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Search } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Search } from 'lucide-react';
 import { DESTINATIONS_INDEX, filterDestinationsByMode } from '../data/destinationsIndex';
 import { CONTINENTS, EXPLORATION_MODES } from '../data/geography';
 import type { ContinentId, DestinationSummary, ExplorationMode } from '../types/wander';
@@ -123,22 +123,6 @@ const SectionIndex: React.FC<{ n: string; label: string }> = ({ n, label }) => (
 );
 
 /** Scroll-triggered mask-up for big headings further down the page. */
-const BigHeading: React.FC<{ lines: string[]; className?: string }> = ({ lines, className = '' }) => {
-  const ref = useRef<HTMLHeadingElement>(null);
-  const inView = useInView(ref, { once: true, amount: 0.5 });
-  return (
-    <h2 ref={ref} className={`font-bold leading-[0.95] tracking-[-0.05em] ${className}`}>
-      {lines.map((l, i) => (
-        <Line key={l} show={inView} delay={i * 0.12}>
-          {l}
-        </Line>
-      ))}
-    </h2>
-  );
-};
-
-/* ------------------------------------------------------------------ */
-/* Marquee ticker                                                       */
 /* ------------------------------------------------------------------ */
 const Ticker: React.FC = () => {
   const names = DESTINATIONS_INDEX.map((d) => d.name.split(' & ')[0].split(' (')[0]);
@@ -167,101 +151,30 @@ const Ticker: React.FC = () => {
 /* ------------------------------------------------------------------ */
 const Browse: React.FC<{ onOpen: (d: DestinationSummary) => void }> = ({ onOpen }) => {
   const [mode, setMode] = useState<ExplorationMode>('all');
-  const scroller = useRef<HTMLDivElement>(null);
-  const items = useMemo(() => filterDestinationsByMode(DESTINATIONS_INDEX, mode), [mode]);
-
-  const scrollBy = (dir: number) => scroller.current?.scrollBy({ left: dir * 420, behavior: 'smooth' });
-
+  const list = filterDestinationsByMode(DESTINATIONS_INDEX, mode).slice(0, 8);
   return (
-    <section id="browse" className="bg-white py-24 sm:py-32">
-      <div className="mx-auto max-w-[1480px] px-5 sm:px-8">
-        <SectionIndex n="01" label="Browse the atlas" />
-        <div className="mt-5 flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-          <BigHeading lines={['Start with', 'what you like.']} className="text-[clamp(2.8rem,7.5vw,7rem)]" />
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => scrollBy(-1)}
-              aria-label="Scroll left"
-              className="flex h-12 w-12 items-center justify-center rounded-full border border-mist transition hover:border-ink"
-            >
-              <ArrowLeft className="h-5 w-5" />
+    <section id="browse" className="bg-ink px-5 py-28 text-white sm:px-8 sm:py-40" data-nav-dark>
+      <div className="mx-auto max-w-[1100px]">
+        <h2 className="text-[clamp(2.8rem,7vw,6.5rem)] font-bold leading-[0.95] tracking-[-0.05em]">Where to today?</h2>
+        <div className="no-scrollbar mt-10 flex gap-2 overflow-x-auto">
+          {EXPLORATION_MODES.map((m) => (
+            <button key={m.id} onClick={() => setMode(m.id)} aria-pressed={mode === m.id} className="relative shrink-0 rounded-full border border-white/20 px-5 py-2.5 text-[15px]">
+              {mode === m.id && <motion.span layoutId="tab" className="absolute inset-0 rounded-full bg-cobalt" />}
+              <span className="relative">{m.shortLabel}</span>
             </button>
-            <button
-              onClick={() => scrollBy(1)}
-              aria-label="Scroll right"
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-ink text-white transition hover:bg-cobalt"
-            >
-              <ArrowRight className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="relative mt-10 flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {EXPLORATION_MODES.map((m) => {
-            const active = mode === m.id;
-            return (
-              <button
-                key={m.id}
-                onClick={() => setMode(m.id)}
-                className="relative shrink-0 rounded-full px-5 py-2.5 text-[15px] font-medium transition-colors"
-                style={{ color: active ? '#fff' : undefined }}
-              >
-                {active ? (
-                  <motion.span
-                    layoutId="browse-pill"
-                    className="absolute inset-0 rounded-full bg-ink"
-                    transition={{ type: 'spring', stiffness: 400, damping: 34 }}
-                  />
-                ) : (
-                  <span className="absolute inset-0 rounded-full border border-mist" />
-                )}
-                <span className="relative">{m.shortLabel}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div
-        ref={scroller}
-        className="no-scrollbar mt-10 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-4 [scroll-padding-inline:max(1.25rem,calc((100vw-1480px)/2+2rem))] sm:px-8 xl:px-[max(2rem,calc((100vw-1480px)/2+2rem))]"
-      >
-        <AnimatePresence mode="popLayout">
-          {items.map((d, i) => (
-            <motion.button
-              layout
-              key={d.id}
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94 }}
-              transition={{ duration: 0.55, delay: i * 0.03, ease: EASE }}
-              onClick={() => onOpen(d)}
-              className="group relative aspect-[3/4] w-[min(78vw,360px)] shrink-0 snap-start overflow-hidden rounded-[28px] bg-fog text-left"
-            >
-              <ProgressiveImage
-                src={sized(d.heroImage, 960)}
-                fallbackSrc={d.thumbnailImage}
-                alt={d.name}
-                className="absolute inset-0 h-full w-full"
-                imgClassName="transition-transform duration-[900ms] ease-out group-hover:scale-[1.07]"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/10" />
-              <span className="absolute left-4 top-4 rounded-full bg-white/90 px-3 py-1 text-xs font-medium capitalize text-ink backdrop-blur">
-                {d.primaryCategory}
-              </span>
-              <span className="absolute right-4 top-4 flex h-10 w-10 translate-y-2 items-center justify-center rounded-full bg-white text-ink opacity-0 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">
-                <ArrowUpRight className="h-5 w-5" />
-              </span>
-              <div className="absolute inset-x-0 bottom-0 p-6 text-white">
-                <p className="text-sm text-white/75">{d.country}</p>
-                <h3 className="mt-1 text-[1.65rem] font-semibold leading-[1.05] tracking-[-0.03em]">{d.name}</h3>
-                <p className="mt-2 line-clamp-2 max-h-0 overflow-hidden text-sm leading-snug text-white/80 opacity-0 transition-all duration-500 group-hover:max-h-16 group-hover:opacity-100">
-                  {d.shortIntro}
-                </p>
-              </div>
-            </motion.button>
           ))}
-        </AnimatePresence>
+        </div>
+        <motion.ul key={mode} className="mt-10" initial="off" animate="on" transition={{ staggerChildren: 0.05 }}>
+          {list.map((d) => (
+            <motion.li key={d.id} variants={{ off: { opacity: 0, y: 18 }, on: { opacity: 1, y: 0 } }}>
+              <button onClick={() => onOpen(d)} className="group flex w-full items-baseline gap-4 py-5 text-left">
+                <span className="text-[clamp(1.3rem,2.6vw,2.2rem)] font-semibold tracking-[-0.03em] transition group-hover:text-beacon">{d.name}</span>
+                <span className="min-w-6 flex-1 border-b border-dotted border-white/30" />
+                <span className="text-white/65">{d.country}</span>
+              </button>
+            </motion.li>
+          ))}
+        </motion.ul>
       </div>
     </section>
   );
@@ -270,117 +183,40 @@ const Browse: React.FC<{ onOpen: (d: DestinationSummary) => void }> = ({ onOpen 
 /* ------------------------------------------------------------------ */
 /* Journey: pinned section that scrolls sideways                        */
 /* ------------------------------------------------------------------ */
+const HOURS = [
+  { t: '07', title: 'Morning mist', find: 'Kyoto', bg: '#0b6bcb' },
+  { t: '12', title: 'High noon', find: 'Santorini', bg: '#0a7f8c' },
+  { t: '18', title: 'Golden hour', find: 'Victoria Falls', bg: '#12497f' },
+  { t: '22', title: 'After dark', find: 'Machu Picchu', bg: '#06233d' },
+];
+/* Vertical scroll drives a sideways day: one full screen per hour */
 const Journey: React.FC<{ onOpen: (d: DestinationSummary) => void }> = ({ onOpen }) => {
-  const wonders = useMemo(() => DESTINATIONS_INDEX.filter((d) => d.wonder).slice(0, 6), []);
-  const sectionRef = useRef<HTMLElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-  const [shift, setShift] = useState(0);
-  const [pinned, setPinned] = useState(() => window.innerWidth >= 900);
-  const [vh, setVh] = useState(() => window.innerHeight);
-
-  useEffect(() => {
-    const measure = () => {
-      setPinned(window.innerWidth >= 900);
-      setVh(window.innerHeight);
-      if (trackRef.current) {
-        setShift(Math.max(0, trackRef.current.scrollWidth - window.innerWidth));
-      }
-    };
-    measure();
-    const t = window.setTimeout(measure, 400);
-    window.addEventListener('resize', measure);
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener('resize', measure);
-    };
-  }, [wonders.length]);
-
-  const { scrollYProgress } = useScroll({ target: sectionRef, offset: ['start start', 'end end'] });
-  const x = useTransform(scrollYProgress, [0, 1], [0, -shift]);
-  const bar = useSpring(scrollYProgress, { stiffness: 120, damping: 30 });
-
+  const ref = useRef<HTMLElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] });
+  const p = useSpring(scrollYProgress, { stiffness: 140, damping: 32, restDelta: 0.0001 });
+  const x = useTransform(p, [0.04, 0.96], ['0vw', `-${(HOURS.length - 1) * 100}vw`]);
   return (
-    <section
-      id="journey"
-      ref={sectionRef}
-      className="relative bg-fog"
-      style={pinned ? { height: shift + vh } : undefined}
-    >
-      <div className={pinned ? 'sticky top-0 flex h-screen flex-col overflow-hidden' : 'py-24'}>
-        <div className="mx-auto w-full max-w-[1480px] px-5 pt-24 sm:px-8 lg:pt-28">
-          <div className="flex items-end justify-between gap-6">
-            <div>
-              <SectionIndex n="02" label="Wonders" />
-              <h2 className="mt-4 text-[clamp(2.4rem,5.4vw,5rem)] font-bold leading-[0.95] tracking-[-0.05em]">
-                Six places that stop
-                <br />
-                people mid-sentence.
-              </h2>
-            </div>
-            <p className="hidden text-sm text-slate lg:block">
-              {pinned ? 'Keep scrolling, it moves sideways' : 'Swipe sideways'}
-            </p>
-          </div>
-        </div>
-
-        <div className={pinned ? 'relative mt-8 flex flex-1 items-center' : 'mt-10 overflow-x-auto no-scrollbar'}>
-          <motion.div
-            ref={trackRef}
-            style={pinned ? { x } : undefined}
-            className="flex gap-6 px-5 sm:px-8 xl:pl-[max(2rem,calc((100vw-1480px)/2+2rem))] xl:pr-24"
-          >
-            {wonders.map((d, i) => (
-              <article
-                key={d.id}
-                className="group relative grid h-[min(54vh,520px)] w-[min(86vw,980px)] shrink-0 grid-cols-12 overflow-hidden rounded-[32px] bg-white max-md:h-auto max-md:grid-cols-1"
-              >
-                <div className="relative col-span-7 overflow-hidden max-md:h-64">
-                  <ProgressiveImage
-                    src={sized(d.heroImage, 1280)}
-                    fallbackSrc={d.thumbnailImage}
-                    alt={d.name}
-                    className="absolute inset-0 h-full w-full"
-                    imgClassName="transition-transform duration-[1200ms] ease-out group-hover:scale-[1.05]"
-                  />
-                </div>
-                <div className="col-span-5 flex flex-col justify-between p-8 max-md:gap-8">
-                  <div className="flex items-start justify-between">
-                    <span className="tnum text-[clamp(3.2rem,6vw,5.5rem)] font-bold leading-none tracking-[-0.06em] text-cobalt">
-                      {String(i + 1).padStart(2, '0')}
-                    </span>
-                    <span className="rounded-full bg-fog px-3 py-1 text-xs font-medium capitalize text-slate">
-                      {d.primaryCategory}
-                    </span>
-                  </div>
+    <section id="journey" ref={ref} data-nav-dark className="relative text-white" style={{ height: `${HOURS.length * 110}vh` }}>
+      <div className="sticky top-0 h-screen overflow-hidden">
+        <motion.div style={{ x }} className="flex h-full">
+          {HOURS.map((h) => {
+            const d = DESTINATIONS_INDEX.find((v) => v.name.includes(h.find));
+            return (
+              d && (
+                <article key={h.t} className="grid h-full w-screen shrink-0 content-center items-center gap-8 px-6 pt-16 md:grid-cols-2 md:px-[8vw]" style={{ background: h.bg }}>
                   <div>
-                    <p className="text-sm text-slate">
-                      {d.country}, {d.region}
-                    </p>
-                    <h3 className="mt-2 text-[clamp(1.8rem,3vw,2.7rem)] font-semibold leading-[1.02] tracking-[-0.035em]">
-                      {d.name}
-                    </h3>
-                    <p className="mt-3 line-clamp-3 font-serif text-[17px] leading-snug text-slate">{d.shortIntro}</p>
-                    <button
-                      onClick={() => onOpen(d)}
-                      className="mt-6 inline-flex items-center gap-2 rounded-full bg-ink px-5 py-3 text-sm font-semibold text-white transition hover:bg-cobalt"
-                    >
-                      Present this place <ArrowRight className="h-4 w-4" />
-                    </button>
+                    <p className="tnum text-[clamp(5rem,18vw,17rem)] font-bold leading-[0.8] tracking-[-0.07em]">{h.t}</p>
+                    <h3 className="mt-6 text-[clamp(2rem,4vw,3.8rem)] font-bold tracking-[-0.045em]">{h.title}</h3>
+                    <p className="mt-3 max-w-md font-serif text-lg text-white/80">{d.shortIntro}</p>
+                    <button onClick={() => onOpen(d)} className="mt-6 rounded-full bg-white px-6 py-3 text-sm font-semibold text-ink">Present {d.name}</button>
                   </div>
-                </div>
-              </article>
-            ))}
-            <div className="w-6 shrink-0 md:w-24" />
-          </motion.div>
-        </div>
-
-        {pinned && (
-          <div className="mx-auto mb-10 w-full max-w-[1480px] px-8">
-            <div className="h-[3px] w-full rounded-full bg-mist">
-              <motion.div className="h-full origin-left rounded-full bg-cobalt" style={{ scaleX: bar }} />
-            </div>
-          </div>
-        )}
+                  <ProgressiveImage src={sized(d.heroImage, 1280)} fallbackSrc={d.thumbnailImage} alt={d.name} className="relative h-[28vh] overflow-hidden rounded-3xl md:h-[64vh]" />
+                </article>
+              )
+            );
+          })}
+        </motion.div>
+        <motion.div className="absolute inset-x-0 bottom-0 h-1.5 origin-left bg-beacon" style={{ scaleX: p }} />
       </div>
     </section>
   );
@@ -528,7 +364,7 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
   // Smooth scrolling
   useEffect(() => {
     if (reduceMotion) return;
-    const lenis = new Lenis({ lerp: 0.1, wheelMultiplier: 0.95 });
+    const lenis = new Lenis({ lerp: 0.085, wheelMultiplier: 0.9 });
     let raf = 0;
     const loop = (t: number) => {
       lenis.raf(t);
@@ -632,8 +468,9 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
       </div>
       <Manifesto />
       <Ticker />
-      <Browse onOpen={onPreviewDestination} />
       <Journey onOpen={onPreviewDestination} />
+      <Browse onOpen={onPreviewDestination} />
+      <Ticker />
       <ContinentIndex onEnter={(id) => onEnterGlobe(id)} />
 
       {/* ============================ CLOSING ============================ */}

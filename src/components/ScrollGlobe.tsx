@@ -10,6 +10,8 @@ const TOUR = ['Kyoto', 'Santorini', 'Victoria Falls', 'Machu Picchu']
   .map((n) => DESTINATIONS_INDEX.find((d) => d.name.includes(n)))
   .filter(Boolean) as DestinationSummary[];
 const LAST = TOUR.length + 1;
+const clamp = (v: number) => Math.min(1, Math.max(0, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /* One sea tone per chapter. The last matches the globe page, so the hand-over is seamless. */
 const BACKDROPS = ['#0d3b73', '#0b4f6c', '#123f8c', '#0a5c5a', '#16468a']
   .map((c) => `radial-gradient(ellipse at 60% 45%, ${c} 0%, #071c3d 52%, #030b1a 100%)`)
@@ -27,6 +29,8 @@ export const ScrollGlobe: React.FC<Props> = ({ active, intro, onOpen, onEnter })
   const mountRef = useRef<HTMLDivElement>(null);
   const markerRef = useRef<HTMLDivElement>(null);
   const pins = useRef<(HTMLButtonElement | null)[]>([]);
+  const panels = useRef<(HTMLElement | null)[]>([]);
+  const shades = useRef<(HTMLDivElement | null)[]>([]);
   const drag = useRef({ on: false, x: 0, y: 0, lng: 0, lat: 0, v: 0 });
   const [step, setStep] = useState(0);
   const [entering, setEntering] = useState(false);
@@ -67,6 +71,8 @@ export const ScrollGlobe: React.FC<Props> = ({ active, intro, onOpen, onEnter })
 
     const clock = new THREE.Clock();
     const view = { lat: 20, lng: 40, cx: 0, cy: 0, r: 1 };
+    let u = scrollYProgress.get() * LAST;
+    let grow = 0;
     let spin = 40;
     let raf = 0;
     const tick = () => {
@@ -75,27 +81,50 @@ export const ScrollGlobe: React.FC<Props> = ({ active, intro, onOpen, onEnter })
       const { step: s, entering: go, active: on } = live.current;
       if (!on) return;
       const wide = w >= 900;
-      const place = TOUR[s - 1];
-      const final = s === LAST;
       const dr = drag.current;
+      // u is the chapter position: 0 = intro, LAST = free globe. It glides after the scroll.
+      u += (scrollYProgress.get() * LAST - u) * (reduce ? 1 : 1 - Math.exp(-dt * 9));
+      grow += ((go ? 1 : 0) - grow) * (1 - Math.exp(-dt * 4.5));
       if (!reduce) spin += dt * 4;
-      if (final && !dr.on) {
+      if (s === LAST && !dr.on) {
         dr.lng += dr.v + (reduce ? 0 : dt * 3);
         dr.v *= 0.94;
       }
-      const lat = place ? place.coords.lat : final ? 18 + dr.lat : 20;
-      const lng = place ? place.coords.lng : final ? 20 + dr.lng : spin;
-      const k = reduce || dr.on ? 1 : 1 - Math.exp(-dt * 3.5);
-      const dLng = ((((lng - view.lng) % 360) + 540) % 360) - 180;
-      view.lng += dLng * k;
-      view.lat += (lat - view.lat) * k;
+      const key = (n: number) => {
+        const d = TOUR[n - 1];
+        const end = n === LAST;
+        return {
+          lat: d ? d.coords.lat : end ? 18 + dr.lat : 20,
+          lng: d ? d.coords.lng : end ? 20 + dr.lng : spin,
+          cx: w * (end || !wide ? 0.5 : 0.7),
+          cy: h * (end ? 0.47 : wide ? 0.53 : n === 0 ? 0.74 : 0.3),
+          r: Math.min(w, h) * (end ? 0.3 : d && wide ? 0.39 : 0.34),
+        };
+      };
+      const i = Math.min(LAST - 1, Math.floor(u));
+      const raw = clamp((u - i - 0.12) / 0.76);
+      const f = raw * raw * (3 - 2 * raw);
+      const a = key(i);
+      const b = key(i + 1);
+      const turn = ((((b.lng - a.lng) % 360) + 540) % 360) - 180;
+      view.lat = lerp(a.lat, b.lat, f);
+      view.lng = a.lng + turn * f;
+      view.cx = lerp(lerp(a.cx, b.cx, f), w * 0.5, grow);
+      view.cy = lerp(lerp(a.cy, b.cy, f), h * 0.5, grow);
+      // Pull back slightly while travelling between places
+      view.r = lerp(lerp(a.r, b.r, f) * (1 - 0.16 * Math.sin(Math.PI * f)), Math.min(w, h) * 0.42, grow);
 
-      const cx = go || final || !wide ? w * 0.5 : w * 0.68;
-      const cy = h * (go ? 0.5 : final ? 0.47 : wide ? 0.53 : s === 0 ? 0.74 : 0.3);
-      const r = Math.min(w, h) * (go ? 0.42 : final ? 0.3 : wide ? (place ? 0.39 : 0.34) : 0.34);
-      view.cx += (cx - view.cx || 0) * (view.cx ? k : 0) || (view.cx ? 0 : cx);
-      view.cy += (cy - view.cy) * (view.cy ? k : 0) || (view.cy ? 0 : cy);
-      view.r += (r - view.r) * (view.r > 1 ? k : 0) || (view.r > 1 ? 0 : r);
+      panels.current.forEach((el, n) => {
+        if (!el) return;
+        const off = u - n;
+        const o = clamp(1 - (Math.abs(off) - 0.18) / 0.3) * (1 - grow);
+        el.style.opacity = String(o);
+        el.style.visibility = o > 0.01 ? 'visible' : 'hidden';
+        el.style.transform = `translateY(${-off * 110}px)`;
+      });
+      shades.current.forEach((el, n) => {
+        if (el) el.style.opacity = String(n === LAST ? Math.max(grow, clamp(u - n + 1)) : clamp(u - n + 1));
+      });
 
       const q = h / 2 / (Math.tan((18 * Math.PI) / 180) * view.r);
       camera.setViewOffset(w, h, w / 2 - view.cx, h / 2 - view.cy, w, h);
@@ -106,7 +135,8 @@ export const ScrollGlobe: React.FC<Props> = ({ active, intro, onOpen, onEnter })
       const m = markerRef.current;
       if (m) {
         m.style.transform = `translate(${view.cx}px, ${view.cy}px)`;
-        m.style.opacity = place && !go && Math.abs(dLng) < 3 ? '1' : '0';
+        const near = Math.round(u);
+        m.style.opacity = near > 0 && near < LAST && !go && Math.abs(u - near) < 0.14 ? '1' : '0';
       }
       const dir = camera.position.clone().normalize();
       DESTINATIONS_INDEX.forEach((d, i) => {
@@ -138,9 +168,6 @@ export const ScrollGlobe: React.FC<Props> = ({ active, intro, onOpen, onEnter })
     setEntering(true);
     window.setTimeout(onEnter, 900);
   };
-  const show = (on: boolean) =>
-    `absolute transition-all duration-700 ${on && !entering ? 'opacity-100 translate-y-0' : 'pointer-events-none invisible opacity-0 translate-y-8'}`;
-
   return (
     <section ref={sectionRef} className="relative" style={{ height: `${(LAST + 1) * 100}vh` }}>
       <div data-nav-dark className="sticky top-0 h-screen overflow-hidden text-white">
@@ -148,8 +175,9 @@ export const ScrollGlobe: React.FC<Props> = ({ active, intro, onOpen, onEnter })
           <div
             key={bg}
             aria-hidden
-            className="absolute inset-0 transition-opacity duration-1000"
-            style={{ background: bg, opacity: (entering ? i === LAST : i <= step) ? 1 : 0 }}
+            ref={(el) => (shades.current[i] = el)}
+            className="absolute inset-0"
+            style={{ background: bg, opacity: i === 0 ? 1 : 0 }}
           />
         ))}
         <div
@@ -191,14 +219,15 @@ export const ScrollGlobe: React.FC<Props> = ({ active, intro, onOpen, onEnter })
           </button>
         ))}
 
-        <div className={`${show(step === 0)} inset-0 flex flex-col justify-center px-5 pt-16 sm:px-8 pointer-events-none`}>
+        <div ref={(el) => (panels.current[0] = el)} className={`absolute inset-0 flex flex-col justify-center px-5 pt-16 sm:px-8 pointer-events-none`}>
           <div className="pointer-events-auto mx-auto w-full max-w-[1480px] max-md:-mt-[26vh]">{intro}</div>
         </div>
 
         {TOUR.map((d, i) => (
           <article
             key={d.id}
-            className={`${show(step === i + 1)} inset-x-4 bottom-5 rounded-3xl border border-white/15 bg-[#04142d]/70 p-6 backdrop-blur-md md:inset-x-auto md:bottom-auto md:left-[6vw] md:top-[22vh] md:w-[min(40vw,520px)] md:p-8`}
+            ref={(el) => (panels.current[i + 1] = el)}
+            className={`invisible absolute inset-x-4 bottom-5 rounded-3xl border border-white/15 bg-[#04142d]/70 p-6 backdrop-blur-md md:inset-x-auto md:bottom-auto md:left-[6vw] md:top-[22vh] md:w-[min(40vw,520px)] md:p-8`}
           >
             <p className="tnum text-sm text-beacon">
               {Math.abs(d.coords.lat).toFixed(2)}°{d.coords.lat < 0 ? 'S' : 'N'},{' '}
@@ -226,7 +255,7 @@ export const ScrollGlobe: React.FC<Props> = ({ active, intro, onOpen, onEnter })
           </article>
         ))}
 
-        <div className={`${show(final)} pointer-events-none inset-x-0 bottom-[5vh] flex flex-col items-center px-5 text-center`}>
+        <div ref={(el) => (panels.current[LAST] = el)} className={`invisible pointer-events-none absolute inset-x-0 bottom-[5vh] flex flex-col items-center px-5 text-center`}>
           <p className="text-[clamp(1.6rem,3.4vw,3rem)] font-bold tracking-[-0.045em]">Your turn. Drag the Earth.</p>
           <p className="mt-1 text-sm text-white/65">Tap a point to see that place.</p>
           <button
