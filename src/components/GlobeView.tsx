@@ -1,21 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Layers, MousePointer2, Minus, Plus, RotateCcw } from 'lucide-react';
-import { CONTINENTS, EXPLORATION_MODES, FEATURED_COUNTRIES, getContinentForCountryId } from '../data/geography';
-import {
-  DESTINATIONS_INDEX,
-  filterDestinationsByMode,
-  getDestinationsByCountryId,
-} from '../data/destinationsIndex';
+import { MousePointer2, Minus, Plus, RotateCcw } from 'lucide-react';
+import { CONTINENTS, FEATURED_COUNTRIES, getContinentForCountryId } from '../data/geography';
 import type {
   ContinentId,
-  DestinationSummary,
-  ExplorationMode,
   RegionRef,
 } from '../types/wander';
 import {
-  createBordersCanvas,
   createHighlightPainter,
   getCountryFocus,
   latLngToVector3,
@@ -25,19 +17,11 @@ import {
   type PickedCountry,
 } from '../utils/cartography';
 import { createEarthRig, EARTH_RADIUS, type EarthRig } from '../globe/earth';
+import { addBorders } from '../globe/detail';
 import { RegionPanel } from './RegionPanel';
 
-interface GlobeViewProps {
-  activeMode: ExplorationMode;
-  onChangeMode: (mode: ExplorationMode) => void;
-  focusContinent: ContinentId | null;
-  focusDestination: DestinationSummary | null;
-  onOpenDestination: (destination: DestinationSummary) => void;
-  onOpenRegionMap: (region: RegionRef) => void;
-}
-
 const FOV = 36;
-const MIN_DIST = 1.42;
+const MIN_DIST = 1.12;
 const MAX_DIST = 7;
 const DEFAULT_DIST = 3.9;
 
@@ -65,46 +49,25 @@ function regionFromCountry(id: string, name: string): RegionRef {
   };
 }
 
-function initialSelection(
-  focusContinent: ContinentId | null,
-  focusDestination: DestinationSummary | null
-): RegionRef | null {
-  if (focusDestination) {
-    return regionFromCountry(focusDestination.countryId, focusDestination.country);
-  }
-  if (focusContinent) return { kind: 'continent', continentId: focusContinent };
-  return null;
-}
-
-export const GlobeView: React.FC<GlobeViewProps> = ({
-  activeMode,
-  onChangeMode,
-  focusContinent,
-  focusDestination,
-  onOpenDestination,
-  onOpenRegionMap,
-}) => {
+export const GlobeView = ({ onSolar }: { onSolar: () => void }) => {
+  const solarRef = useRef(onSolar);
+  const [capitals, setCapitals] = useState<[string, number, number][]>([]);
+  const capRef = useRef(capitals);
+  capRef.current = capitals;
+  useEffect(() => { fetch(`${import.meta.env.BASE_URL}data/capitals.json`).then((r) => r.json()).then(setCapitals); }, []);
+  const focusContinent = null as ContinentId | null;
+  const focusDestination = null as { coords: { lat: number; lng: number } } | null;
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const pinRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const stageRef = useRef<HTMLDivElement>(null);
 
   const [hover, setHover] = useState<{ id: string; name: string } | null>(null);
-  const [selected, setSelected] = useState<RegionRef | null>(() =>
-    initialSelection(focusContinent, focusDestination)
-  );
+  const [selected, setSelected] = useState<RegionRef | null>(null);
   const [telemetry, setTelemetry] = useState({ lat: 0, lng: 0, km: 0 });
   const [ready, setReady] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
   const [showHint, setShowHint] = useState(true);
-
-  const filtered = useMemo(
-    () => filterDestinationsByMode(DESTINATIONS_INDEX, activeMode),
-    [activeMode]
-  );
-  const filteredIds = useMemo(() => new Set(filtered.map((d) => d.id)), [filtered]);
-  const filteredRef = useRef(filtered);
-  filteredRef.current = filtered;
 
   // Camera + interaction state lives in a ref so the render loop never triggers React renders
   const cam = useRef<CamState>({
@@ -236,15 +199,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
     highlightTex.anisotropy = 4;
     highlightTex.colorSpace = THREE.NoColorSpace;
     painterRef.current = { painter, texture: highlightTex };
-    let bordersTex: THREE.CanvasTexture | null = null;
-    const bordersTimer = window.setTimeout(() => {
-      const bc = createBordersCanvas(4096, 2048);
-      bordersTex = new THREE.CanvasTexture(bc);
-      bordersTex.premultiplyAlpha = true;
-      bordersTex.anisotropy = 8;
-      bordersTex.colorSpace = THREE.NoColorSpace;
-      rig.setOverlays(bordersTex, null);
-    }, 30);
+    const stateLines = addBorders(scene);
     rig.setOverlays(null, highlightTex);
     repaint();
 
@@ -277,6 +232,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
       s.velLng = 0;
     };
     ctl.current.zoom = (delta) => {
+      if (delta > 0 && s.distTarget >= MAX_DIST - 0.01) return solarRef.current();
       markInteract();
       s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, s.distTarget + delta));
     };
@@ -356,6 +312,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
         const [a, b] = [...pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         if (pinchStart > 0 && d > 0) {
+          if (pinchDist * (pinchStart / d) > MAX_DIST * 1.15) solarRef.current();
           s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, pinchDist * (pinchStart / d)));
         }
         return;
@@ -393,6 +350,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       markInteract();
+      if (e.deltaY > 0 && s.distTarget >= MAX_DIST - 0.01) return solarRef.current();
       s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, s.distTarget * Math.exp(e.deltaY * 0.0014)));
     };
 
@@ -467,22 +425,25 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
         }
       }
 
-      // Project pins
+      stateLines.visible = s.dist < 2.6;
+      rig.group.traverse((o) => {
+        if ((o as any).material?.fragmentShader?.includes('uShift')) o.visible = s.dist > 2;
+      });
       camDir.copy(camera.position).normalize();
-      for (const dest of filteredRef.current) {
-        const el = pinRefs.current.get(dest.id);
+      const used = new Set<string>();
+      for (const [name, lat, lng] of capRef.current) {
+        const el = pinRefs.current.get(name);
         if (!el) continue;
-        const [px, py, pz] = latLngToVector3(dest.coords.lat, dest.coords.lng, EARTH_RADIUS * 1.006);
-        pinVec.set(px, py, pz);
-        pinNormal.copy(pinVec).normalize();
-        const facing = pinNormal.dot(camDir) - 1 / s.dist;
-        const opacity = Math.max(0, Math.min(1, facing / 0.07));
+        pinVec.set(...latLngToVector3(lat, lng, 1.002));
+        const facing = pinNormal.copy(pinVec).normalize().dot(camDir) - 1 / s.dist;
         pinVec.project(camera);
         const sx = (pinVec.x * 0.5 + 0.5) * width;
         const sy = (-pinVec.y * 0.5 + 0.5) * height;
-        el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
-        el.style.opacity = opacity.toFixed(2);
-        el.style.visibility = opacity < 0.02 ? 'hidden' : 'visible';
+        const cell = `${Math.round(sx / 80)},${Math.round(sy / 22)}`;
+        const show = s.dist < 2.6 && facing > 0.02 && !used.has(cell);
+        if (show) used.add(cell);
+        el.style.display = show ? 'block' : 'none';
+        el.style.transform = `translate(${sx}px, ${sy}px)`;
       }
       if (stageRef.current) {
         stageRef.current.dataset.zoomed = s.dist < 2.9 ? 'true' : 'false';
@@ -500,7 +461,6 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
 
     return () => {
       cancelAnimationFrame(raf);
-      window.clearTimeout(bordersTimer);
       ro.disconnect();
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('pointermove', onPointerMove);
@@ -510,7 +470,6 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
       dom.removeEventListener('wheel', onWheel);
       painterRef.current = null;
       highlightTex.dispose();
-      bordersTex?.dispose();
       rig.dispose();
       renderer.dispose();
       if (dom.parentNode === container) container.removeChild(dom);
@@ -526,7 +485,6 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
     }
   }, [hover]);
 
-  const hoverDestCount = hover ? getDestinationsByCountryId(hover.id).length : 0;
   const activeContinentId = selected?.continentId ?? null;
 
   return (
@@ -580,46 +538,13 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
           </div>
         )}
 
-        {/* Destination pins */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          {DESTINATIONS_INDEX.map((d) => {
-            const isFocus = focusDestination?.id === d.id;
-            return (
-              <div
-                key={d.id}
-                ref={(el) => {
-                  if (el) pinRefs.current.set(d.id, el);
-                  else pinRefs.current.delete(d.id);
-                }}
-                className="absolute left-0 top-0 will-change-transform"
-                style={{
-                  opacity: 0,
-                  visibility: 'hidden',
-                  display: filteredIds.has(d.id) ? 'block' : 'none',
-                }}
-              >
-                <button
-                  onClick={() => onOpenDestination(d)}
-                  aria-label={`Present ${d.name}`}
-                  className="group pointer-events-auto relative flex -translate-x-1/2 -translate-y-1/2 items-center justify-center focus:outline-none"
-                >
-                  <span className="animate-beacon absolute h-5 w-5 rounded-full bg-beacon/60" />
-                  <span
-                    className={`relative h-3 w-3 rounded-full border-2 border-white bg-beacon shadow-[0_0_14px_rgba(255,178,30,0.9)] transition-transform duration-200 group-hover:scale-150 ${
-                      isFocus ? 'scale-150' : ''
-                    }`}
-                  />
-                  <span
-                    className={`pointer-events-none absolute left-full top-1/2 ml-2.5 -translate-y-1/2 whitespace-nowrap rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink shadow-lg transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100 ${
-                      isFocus ? 'opacity-100' : 'opacity-0 group-data-[zoomed=true]/stage:opacity-100'
-                    }`}
-                  >
-                    {d.name}
-                  </span>
-                </button>
-              </div>
-            );
-          })}
+          {capitals.map(([name]) => (
+            <div key={name} ref={(el) => { if (el) pinRefs.current.set(name, el); }} className="absolute left-0 top-0 hidden">
+              <span className="absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full border-2 border-white bg-beacon" />
+              <span className="absolute left-2.5 -top-2 whitespace-nowrap text-xs font-semibold [text-shadow:0_0_4px_#000]">{name}</span>
+            </div>
+          ))}
         </div>
 
         {/* Country hover tooltip */}
@@ -639,70 +564,16 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
                 className="rounded-2xl bg-white px-3.5 py-2 text-ink shadow-[0_12px_30px_-8px_rgba(0,0,0,0.55)]"
               >
                 <div className="text-sm font-semibold leading-tight">{hover.name}</div>
-                <div className="mt-0.5 text-xs text-slate">
-                  {hoverDestCount > 0
-                    ? `${hoverDestCount} ${hoverDestCount === 1 ? 'place' : 'places'} to see`
-                    : 'Click to open'}
-                </div>
               </motion.div>
             )}
           </AnimatePresence>
         </div>
       </div>
 
-      {/* Layers (left) */}
-      <aside className="pointer-events-auto absolute left-5 top-24 z-20 hidden md:block lg:left-8">
-        <div className="w-48 rounded-3xl glass-dark p-2.5">
-          <div className="flex items-center gap-2 px-2.5 pb-2 pt-1.5 text-xs font-medium text-white/60">
-            <Layers className="h-3.5 w-3.5" />
-            <span>Show on the globe</span>
-          </div>
-          <div className="space-y-0.5">
-            {EXPLORATION_MODES.map((mode) => {
-              const active = activeMode === mode.id;
-              return (
-                <button
-                  key={mode.id}
-                  onClick={() => onChangeMode(mode.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[13px] transition ${
-                    active
-                      ? 'bg-white font-semibold text-ink'
-                      : 'text-white/75 hover:bg-white/10 hover:text-white'
-                  }`}
-                >
-                  <span>{mode.shortLabel}</span>
-                  <span className={`tnum text-xs ${active ? 'text-slate' : 'text-white/40'}`}>
-                    {filterDestinationsByMode(DESTINATIONS_INDEX, mode.id).length}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile layer scroller */}
-      <div className="pointer-events-auto absolute inset-x-3 top-[4.5rem] z-20 flex items-center gap-1.5 overflow-x-auto no-scrollbar md:hidden">
-        {EXPLORATION_MODES.map((mode) => {
-          const active = activeMode === mode.id;
-          return (
-            <button
-              key={mode.id}
-              onClick={() => onChangeMode(mode.id)}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium ${
-                active ? 'bg-white text-ink' : 'glass-dark text-white/85'
-              }`}
-            >
-              {mode.shortLabel}
-            </button>
-          );
-        })}
-      </div>
-
       {/* Telemetry + zoom (top right, slides left when the panel is open on wide screens) */}
       <div
         className={`pointer-events-auto absolute top-24 z-20 hidden flex-col items-end gap-2.5 transition-[right] duration-500 md:flex ${
-          selected ? 'right-[26.5rem]' : 'right-5 lg:right-8'
+          selected ? 'right-[24rem]' : 'right-5 lg:right-8'
         }`}
       >
         <div className="tnum rounded-full glass-dark px-4 py-2 text-xs text-white/80">
@@ -752,7 +623,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
               className="hidden items-center gap-2 rounded-full glass-dark px-4 py-1.5 text-xs text-white/80 sm:flex"
             >
               <MousePointer2 className="h-3.5 w-3.5" />
-              <span>Drag to turn the Earth, scroll to zoom, click any country to open it</span>
+              <span>Drag to turn the Earth, scroll to zoom (keep zooming out for space), click any country to open it</span>
             </motion.div>
           )}
         </AnimatePresence>
@@ -776,14 +647,7 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
 
       {/* Region panel */}
       <AnimatePresence mode="wait">
-        {selected && (
-          <RegionPanel
-            region={selected}
-            onClose={() => setSelected(null)}
-            onOpenMap={onOpenRegionMap}
-            onOpenDestination={onOpenDestination}
-          />
-        )}
+        {selected && <RegionPanel region={selected} onClose={() => setSelected(null)} />}
       </AnimatePresence>
     </motion.div>
   );
