@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { geoCentroid } from 'd3-geo';
 import { getCountryFeatureById } from './utils/cartography';
 import { Navbar } from './components/Navbar';
 import { Homepage } from './components/Homepage';
 import { GlobeView } from './components/GlobeView';
-import { ContinentMapView } from './components/ContinentMapView';
-import { CountryMapView } from './components/CountryMapView';
-import { CountryPortfolio, PlaceStory } from './components/Explore';
-import { PLACES } from './data/places';
+import { PlaceStory } from './components/Explore';
+import { ContinentShow, CountryShow } from './components/Showcase';
 import { wipe } from './utils/wipe';
 import { SearchOverlay } from './components/SearchOverlay';
 import { FEATURED_COUNTRIES, getContinentById } from './data/geography';
@@ -88,7 +85,6 @@ export function App() {
   const [folio, setFolio] = useState<[string, string?] | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchSeed, setSearchSeed] = useState('');
-  const [curtain, setCurtain] = useState<'idle' | 'cover' | 'reveal'>('idle');
   const routeRef = useRef(route);
   routeRef.current = route;
   /** Where "Close" returns to when a destination deck was opened from elsewhere. */
@@ -110,12 +106,7 @@ export function App() {
         commit(next);
         return;
       }
-      setCurtain('cover');
-      window.setTimeout(() => {
-        commit(next);
-        setCurtain('reveal');
-        window.setTimeout(() => setCurtain('idle'), 750);
-      }, 620);
+      wipe('split', () => commit(next));
     },
     [commit]
   );
@@ -273,7 +264,7 @@ export function App() {
         onScrollToSection={handleScrollToSection}
       />
 
-      <AnimatePresence mode="wait">
+      <>
         {underlying.viewLevel === 'home' && (
           <Homepage
             key="view-home"
@@ -299,36 +290,23 @@ export function App() {
         )}
 
         {underlying.viewLevel === 'continent' && underlying.continentId && (
-          <ContinentMapView
-            key={`view-continent-${underlying.continentId}`}
-            continentId={underlying.continentId}
-            onSelectCountry={handleSelectCountry}
-            onSelectDestination={handleOpenDestination}
-            onBackToGlobe={() => handleEnterGlobe(underlying.continentId ?? undefined)}
+          <ContinentShow
+            key={underlying.continentId}
+            id={underlying.continentId}
+            onPick={(c) => handleOpenRegionMap({ kind: 'country', countryId: c.ccn3, countryName: c.name.common, continentId: underlying.continentId } as any)}
+            onBack={() => handleEnterGlobe(underlying.continentId ?? undefined)}
           />
         )}
 
         {underlying.viewLevel === 'country' && underlying.country && (
-          (PLACES[underlying.country.name] ? (
-          <CountryPortfolio
-            key={underlying.country.name}
-            country={underlying.country.name}
-            onBack={() => handleEnterGlobe(underlying.country!.continentId)}
-          />
-        ) : <CountryMapView
-            key={`view-country-${underlying.country.id}`}
-            country={underlying.country}
-            onSelectDestination={handleOpenDestination}
-            onBackToContinent={() => handleSelectContinent(underlying.country!.continentId)}
-            onBackToGlobe={() => handleEnterGlobe(underlying.country!.continentId)}
-          />)
+          <CountryShow key={underlying.country.id} id={underlying.country.id} name={underlying.country.name} onBack={() => handleSelectContinent(underlying.country!.continentId)} />
         )}
-      </AnimatePresence>
+      </>
 
       {route.viewLevel === 'destination' && route.destination && (
         <PlaceStory name={route.destination.name} country={route.destination.country} dir={route.destination.slug} onBack={handleCloseDestination} />
       )}
-      {folio && <CountryPortfolio key={folio[0] + folio[1]} country={folio[0]} first={folio[1]} onBack={() => setFolio(null)} />}
+      {folio && <CountryShow key={folio.join()} name={folio[0]} first={folio[1]} onBack={() => setFolio(null)} />}
 
       <SearchOverlay
         isOpen={searchOpen}
@@ -339,19 +317,6 @@ export function App() {
         onSelectContinent={(cid) => handleEnterGlobe(cid)}
       />
 
-      {/* Page curtain */}
-      <motion.div
-        aria-hidden
-        className="pointer-events-none fixed inset-0 z-[180] bg-ink"
-        initial={false}
-        animate={{ y: curtain === 'cover' ? '0%' : curtain === 'reveal' ? '-101%' : '101%' }}
-        transition={{ duration: curtain === 'idle' ? 0 : 0.62, ease: [0.76, 0, 0.18, 1] }}
-        style={{ pointerEvents: curtain === 'idle' ? 'none' : 'auto' }}
-      >
-        <div className="flex h-full items-center justify-center text-[clamp(2rem,6vw,5rem)] font-bold tracking-[-0.05em] text-white/90">
-          wander
-        </div>
-      </motion.div>
     </div>
   );
 }

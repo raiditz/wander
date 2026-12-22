@@ -18,7 +18,7 @@ export function JourneyGlobe() {
     g.fillStyle = sea; g.fillRect(0, 0, 2048, 1024);
     g.beginPath(); path(geoGraticule10()); g.strokeStyle = 'rgba(190,235,240,.16)'; g.stroke();
     g.beginPath(); path(feature(land as any, (land as any).objects.land) as any);
-    g.fillStyle = '#2f9e6e'; g.fill(); g.strokeStyle = '#b8f0d0'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = '#63aee6'; g.fill(); g.strokeStyle = '#d3ebff'; g.lineWidth = 1.5; g.stroke();
 
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -85,7 +85,7 @@ export function JourneyGlobe() {
         pin.position.set(Math.cos(la) * Math.cos(lo), Math.sin(la), -Math.cos(la) * Math.sin(lo)).multiplyScalar(1.015);
         pin.scale.setScalar(1 + 0.35 * Math.sin(now / 250));
       }
-      holder.position.set(cur.x * w, -cur.y * h + (still ? 0 : Math.sin(now / 1400) * 8), 0);
+      holder.position.set(cur.x * w + (still ? 0 : Math.sin(scrollY / 420) * w * 0.09), -cur.y * h + (still ? 0 : Math.sin(now / 1400) * 8), 0);
       holder.scale.setScalar(cur.s * Math.min(w, h));
       earth.rotation.set(cur.rx, cur.ry, 0);
       renderer.render(scene, cam);

@@ -1,3 +1,4 @@
+import { COUNTRIES } from './Showcase';
 import { PLACES } from '../data/places';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -111,8 +112,11 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
             </div>
 
             <div className="max-h-[56vh] space-y-5 overflow-y-auto p-4 sm:p-5">
+              {query.trim().length > 1 && COUNTRIES.filter((c) => c.name.common.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 8).map((c) => (
+                <button key={c.cca3} onClick={() => onSelectPlace(c.name.common, '')} className="!mt-1 block w-full rounded-xl px-3 py-2 text-left hover:bg-[#e3f0fb]"><b>{c.flag} {c.name.common}</b> <span className="opacity-60">Country page</span></button>
+              ))}
               {query.trim().length > 1 && Object.entries(PLACES).flatMap(([c, [, l]]) => l.map(([, n]) => [c, n])).filter(([c, n]) => `${n} ${c}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 15).map(([c, n]) => (
-                <button key={c + n} onClick={() => onSelectPlace(c, n)} className="!mt-1 block w-full rounded-xl px-3 py-2 text-left hover:bg-[#e4f3f0]"><b>{n}</b> <span className="opacity-60">{c}</span></button>
+                <button key={c + n} onClick={() => onSelectPlace(c, n)} className="!mt-1 block w-full rounded-xl px-3 py-2 text-left hover:bg-[#e3f0fb]"><b>{n}</b> <span className="opacity-60">{c}</span></button>
               ))}
               {continents.length > 0 && (
                 <div>

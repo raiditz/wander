@@ -7,7 +7,7 @@ import { wipe } from '../utils/wipe';
 
 type Wiki = { title: string; extract: string; thumbnail?: { source: string }; coordinates?: { lat: number; lon: number }[]; fullurl: string };
 const cache = new Map<string, Promise<Wiki | null>>();
-function wiki(q: string, site = 'wikipedia') {
+export function wiki(q: string, site = 'wikipedia') {
   const key = site + q;
   if (!cache.has(key)) {
     const p = new URLSearchParams({ action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: q, gsrlimit: '1', prop: 'extracts|pageimages|coordinates|info', explaintext: '1', piprop: 'thumbnail', pithumbsize: '1600', inprop: 'url' });
@@ -25,7 +25,7 @@ function Photo({ dir, fallback, className }: { dir: string; fallback?: string; c
   const local = `/images/${dir}/image_1.jpg`;
   const [bad, setBad] = useState('');
   const src = bad === local ? fallback : local;
-  return src && src !== bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(src)} className={`${className} object-cover`} /> : <div className={`${className} bg-gradient-to-br from-[#0b4a78] to-[#1f7a5a]`} />;
+  return src && src !== bad ? <img src={src} alt="" loading="lazy" onError={() => setBad(src)} className={`${className} object-cover`} /> : <div className={`${className} bg-gradient-to-br from-[#0b4a78] to-[#1b6fb0]`} />;
 }
 const intro = (w?: Wiki | null) => (w === undefined ? 'Loading…' : w?.extract.split('\n==')[0] || 'This could not be loaded. Check your connection and reopen the page.');
 const Source = ({ w }: { w?: Wiki | null }) => (w ? <a href={w.fullurl} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm underline opacity-70">Source: {w.title} (CC BY-SA)</a> : null);
@@ -51,7 +51,7 @@ const CSS = `@supports (animation-timeline: view()) {
 const Shell = ({ children, onBack, z }: { children: React.ReactNode; onBack: () => void; z: string }) => (
   <div data-lenis-prevent className={`fixed inset-0 overflow-y-auto bg-[#041a2b] text-white ${z}`}>
     <style>{CSS}</style>
-    <button onClick={() => wipe('split', onBack)} className="fixed bottom-5 left-5 z-10 rounded-full bg-[#8ee0b8] px-6 py-3 font-semibold text-[#062236]">Back</button>
+    <button onClick={() => wipe('split', onBack)} className="fixed bottom-5 left-5 z-10 rounded-full bg-[#7cc4ff] px-6 py-3 font-semibold text-[#062236]">Back</button>
     {children}
   </div>
 );
@@ -59,7 +59,7 @@ const Hero = ({ dir, w, title, sub }: { dir: string; w?: Wiki | null; title: str
   <header className="relative flex h-screen items-end overflow-hidden">
     <Photo dir={dir} fallback={w?.thumbnail?.source} className="absolute inset-0 h-full w-full" />
     <div className="absolute inset-0 bg-gradient-to-t from-[#041a2b] to-transparent" />
-    <div className="relative p-6 sm:p-14"><h1 className="text-[clamp(3rem,10vw,9rem)] font-bold leading-[0.9] tracking-[-0.05em]">{title}</h1><p className="mt-3 text-xl text-[#8ee0b8]">{sub}</p></div>
+    <div className="relative p-6 sm:p-14"><h1 className="text-[clamp(3rem,10vw,9rem)] font-bold leading-[0.9] tracking-[-0.05em]">{title}</h1><p className="mt-3 text-xl text-[#7cc4ff]">{sub}</p></div>
   </header>
 );
 
@@ -108,7 +108,7 @@ export function CountryPortfolio({ country, first, onBack }: { country: string; 
         <Source w={culture} />
         <h2 className="mb-5 mt-20 text-5xl font-bold">On the map</h2>
         <svg viewBox="0 0 1000 700" className="fx-reveal w-full rounded-3xl bg-[#0b4a78]">
-          {shape && <path d={geoPath(proj)(shape) ?? ''} fill="#2f9e6e" stroke="#b8f0d0" />}
+          {shape && <path d={geoPath(proj)(shape) ?? ''} fill="#63aee6" stroke="#d3ebff" />}
           {pins.map((p) => { const [px, py] = proj(p.at)!; return (
             <g key={p.n} role="button" tabIndex={0} onClick={() => show(p.n)} onKeyDown={(e) => e.key === 'Enter' && show(p.n)} className="cursor-pointer">
               <title>{p.n}</title><circle cx={px} cy={py} r="14" fill="#fff" /><text x={px} y={py + 5} textAnchor="middle" fontSize="14" fontWeight="700" fill="#062236">{p.i + 1}</text>
