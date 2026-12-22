@@ -49,14 +49,15 @@ function regionFromCountry(id: string, name: string): RegionRef {
   };
 }
 
-export const GlobeView = ({ onSolar }: { onSolar: () => void }) => {
+export const GlobeView = ({ onSolar, fromSpace, focusContinent, focusDestination, onOpenRegionMap }: {
+  onSolar: () => void; fromSpace: boolean; focusContinent: ContinentId | null;
+  focusDestination: { coords: { lat: number; lng: number } } | null; onOpenRegionMap: (r: RegionRef) => void;
+}) => {
   const solarRef = useRef(onSolar);
   const [capitals, setCapitals] = useState<[string, number, number][]>([]);
   const capRef = useRef(capitals);
   capRef.current = capitals;
   useEffect(() => { fetch(`${import.meta.env.BASE_URL}data/capitals.json`).then((r) => r.json()).then(setCapitals); }, []);
-  const focusContinent = null as ContinentId | null;
-  const focusDestination = null as { coords: { lat: number; lng: number } } | null;
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const pinRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -77,8 +78,8 @@ export const GlobeView = ({ onSolar }: { onSolar: () => void }) => {
     lng:
       focusDestination?.coords.lng ??
       (focusContinent ? CONTINENTS.find((c) => c.id === focusContinent)!.center.lng : 16),
-    dist: focusDestination ? 2.4 : focusContinent ? 3.1 : DEFAULT_DIST,
-    distTarget: focusDestination ? 2.2 : focusContinent ? 3.0 : DEFAULT_DIST,
+    dist: focusDestination ? 2.4 : focusContinent ? 3.1 : fromSpace ? MAX_DIST : DEFAULT_DIST,
+    distTarget: focusDestination ? 2.2 : focusContinent ? 3.0 : fromSpace ? MAX_DIST - 0.8 : DEFAULT_DIST,
     target: null,
     velLat: 0,
     velLng: 0,
@@ -647,7 +648,7 @@ export const GlobeView = ({ onSolar }: { onSolar: () => void }) => {
 
       {/* Region panel */}
       <AnimatePresence mode="wait">
-        {selected && <RegionPanel region={selected} onClose={() => setSelected(null)} />}
+        {selected && <RegionPanel region={selected} onClose={() => setSelected(null)} onOpenMap={onOpenRegionMap} />}
       </AnimatePresence>
     </motion.div>
   );

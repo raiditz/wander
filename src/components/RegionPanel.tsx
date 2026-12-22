@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { CONTINENTS } from '../data/geography';
 import type { RegionRef } from '../types/wander';
 
-export function RegionPanel({ region, onClose }: { region: RegionRef; onClose: () => void }) {
+export function RegionPanel({ region, onClose, onOpenMap }: { region: RegionRef; onClose: () => void; onOpenMap: (r: RegionRef) => void }) {
   const c = (countries as any[]).find((x) => x.ccn3 === region.countryId);
   const continent = CONTINENTS.find((x) => x.id === region.continentId);
   const title = c?.name.common ?? region.countryName ?? continent?.name;
@@ -25,6 +25,7 @@ export function RegionPanel({ region, onClose }: { region: RegionRef; onClose: (
       <dl className="mt-4 space-y-2 text-sm">
         {facts.map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="text-slate">{k}</dt><dd className="text-right font-medium">{v || 'None listed'}</dd></div>)}
       </dl>
+      <button onClick={() => onOpenMap(region)} className="mt-4 rounded-full border border-mist px-4 py-2 text-sm font-medium">Open country page</button>
     </aside>
   );
 }
