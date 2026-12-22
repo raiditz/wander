@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MotionConfig, animate, motion, useAnimationFrame, useMotionValue, useScroll, useSpring, useTransform, useVelocity, type MotionValue } from 'framer-motion';
+import { AnimatePresence, MotionConfig, animate, motion, useAnimationFrame, useMotionValue, useScroll, useSpring, useTransform, useVelocity, type MotionValue } from 'framer-motion';
 import Lenis from 'lenis';
 import { DESTINATIONS_INDEX } from '../data/destinationsIndex';
 import { CONTINENTS } from '../data/geography';
@@ -17,66 +17,24 @@ const byId = (id: string) => DESTINATIONS_INDEX.find((d) => d.id === id) ?? DEST
 const BTN = 'rounded-full px-7 py-4 text-base font-semibold transition duration-300 hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-4';
 
 const Preloader: React.FC<{ onDone: () => void }> = ({ onDone }) => {
-  const [count, setCount] = useState(0);
-  const [leaving, setLeaving] = useState(false);
-
+  const [n, setN] = useState(0);
   useEffect(() => {
-    let timer = 0;
-    const controls = animate(0, 100, {
-      duration: 1.7,
-      ease: [0.65, 0, 0.35, 1],
-      onUpdate: (v) => setCount(Math.round(v)),
-      onComplete: () => {
-        setLeaving(true);
-        timer = window.setTimeout(onDone, 1000);
-      },
-    });
-    return () => {
-      controls.stop();
-      window.clearTimeout(timer);
-    };
+    const c = animate(0, 100, { duration: 2.6, ease: 'easeInOut', onUpdate: setN, onComplete: onDone });
+    return () => c.stop();
   }, [onDone]);
-
-  const lat = (24 + count * 0.12).toFixed(2);
-  const lng = (-20 + count * 0.9).toFixed(2);
-
+  const level = 270 - n * 2.5;
+  const text = <text x="500" y="230" textAnchor="middle" fontSize="270" fontWeight="800" textLength="940" lengthAdjust="spacingAndGlyphs">wander</text>;
   return (
-    <div className="fixed inset-0 z-[200]" aria-hidden>
-      {[0, 1].map((half) => (
-        <motion.div
-          key={half}
-          initial={{ y: 0 }}
-          animate={{ y: leaving ? (half === 0 ? '-101%' : '101%') : 0 }}
-          transition={{ duration: 0.95, ease: [0.76, 0, 0.18, 1] }}
-          className="absolute inset-x-0 bg-ink"
-          style={{ top: half === 0 ? 0 : '50%', height: '50%' }}
-        />
-      ))}
-      <motion.div
-        animate={{ opacity: leaving ? 0 : 1 }}
-        transition={{ duration: 0.35 }}
-        className="absolute inset-0 flex flex-col justify-between p-6 text-white sm:p-10"
-      >
-        <div className="flex items-start justify-between">
-          <span className="text-[26px] font-bold leading-none tracking-[-0.05em]">wander</span>
-          <span className="tnum text-right text-sm text-white/60">
-            {lat}°N
-            <br />
-            {lng}°E
-          </span>
-        </div>
-        <div>
-          <div className="tnum text-[clamp(5rem,22vw,18rem)] font-bold leading-[0.8] tracking-[-0.06em]">
-            {String(count).padStart(3, '0')}
-            <span className="align-top text-[0.3em] text-white/50">%</span>
-          </div>
-          <div className="mt-6 h-px w-full bg-white/20">
-            <div className="h-full bg-white" style={{ width: `${count}%` }} />
-          </div>
-          <p className="mt-3 text-sm text-white/60">Warming up the planet…</p>
-        </div>
-      </motion.div>
-    </div>
+    <motion.div exit={{ y: '-100%' }} transition={{ duration: 0.9, ease: [0.76, 0, 0.18, 1] }} className="fixed inset-0 z-[200] flex items-center justify-center bg-[#041a2b]">
+      <svg viewBox="0 0 1000 300" className="w-[88vw]" role="img" aria-label="Loading Wander">
+        <clipPath id="word">{text}</clipPath>
+        <g fill="none" stroke="#8ee0b8" strokeOpacity="0.45">{text}</g>
+        <g clipPath="url(#word)">
+          <motion.path d={`M-400 ${level} q100 -22 200 0 t200 0 t200 0 t200 0 t200 0 t200 0 t200 0 t200 0 V320 H-400Z`} fill="#8ee0b8" animate={{ x: [0, 400] }} transition={{ repeat: Infinity, duration: 1.6, ease: 'linear' }} />
+        </g>
+      </svg>
+      <span className="absolute bottom-6 right-8 text-7xl font-bold tabular-nums text-[#d8f6ec]">{String(Math.round(n)).padStart(3, '0')}%</span>
+    </motion.div>
   );
 };
 
@@ -183,7 +141,7 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
   return (
     <MotionConfig reducedMotion="user">
       <main data-nav-dark className="relative overflow-x-clip bg-[linear-gradient(180deg,#041a2b_0%,#062a42_25%,#07414a_50%,#0b4638_72%,#041a2b_100%)] text-white">
-        {!ready && <Preloader onDone={finish} />}
+        <AnimatePresence>{!ready && <Preloader onDone={finish} />}</AnimatePresence>
         <JourneyGlobe />
         <Hero ready={ready} />
         <Statement />

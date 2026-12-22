@@ -1,16 +1,15 @@
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Map as MapIcon, Play, X } from 'lucide-react';
+import { ArrowRight, Map as MapIcon, X } from 'lucide-react';
 import { CONTINENTS, FEATURED_COUNTRIES, getContinentById } from '../data/geography';
 import { getDestinationsByContinent, getDestinationsByCountryId } from '../data/destinationsIndex';
-import type { CountryMeta, DestinationSummary, RegionRef } from '../types/wander';
+import type { CountryMeta, DestinationSummary , RegionRef } from '../types/wander';
 import { sized } from '../utils/images';
 import { ProgressiveImage } from './ProgressiveImage';
 
 interface RegionPanelProps {
   region: RegionRef;
   onClose: () => void;
-  onPresent: (region: RegionRef) => void;
   onOpenMap: (region: RegionRef) => void;
   onOpenDestination: (destination: DestinationSummary) => void;
 }
@@ -25,7 +24,6 @@ const Fact: React.FC<{ label: string; value: string }> = ({ label, value }) => (
 export const RegionPanel: React.FC<RegionPanelProps> = ({
   region,
   onClose,
-  onPresent,
   onOpenMap,
   onOpenDestination,
 }) => {
@@ -53,13 +51,11 @@ export const RegionPanel: React.FC<RegionPanelProps> = ({
     return { places: [] as DestinationSummary[], placesLabel: 'Places to see' };
   }, [region]);
 
-  const curated = region.kind === 'continent' || Boolean(country);
   const heroSrc = places[0]?.heroImage ?? continent?.heroImage ?? CONTINENTS[0].heroImage;
   const countryCount = continent
     ? new Set(getDestinationsByContinent(continent.id).map((d) => d.countryId)).size
     : 0;
 
-  const presentLabel = region.kind === 'continent' || country ? `Present ${title}` : `Present ${continent?.name ?? 'region'}`;
 
   return (
     <motion.aside
@@ -150,14 +146,7 @@ export const RegionPanel: React.FC<RegionPanelProps> = ({
       </div>
 
       <div className="flex shrink-0 items-center gap-2 border-t border-mist bg-white p-3">
-        <button
-          onClick={() => onPresent(region)}
-          disabled={!region.continentId && !curated}
-          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-cobalt px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#1640d6] disabled:opacity-50"
-        >
-          <Play className="h-4 w-4 fill-current" />
-          <span className="truncate">{presentLabel}</span>
-        </button>
+        
         <button
           onClick={() => onOpenMap(region)}
           className="flex items-center gap-2 rounded-full border border-mist px-4 py-3 text-sm font-medium text-ink transition hover:border-ink"

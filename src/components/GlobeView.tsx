@@ -33,7 +33,6 @@ interface GlobeViewProps {
   focusContinent: ContinentId | null;
   focusDestination: DestinationSummary | null;
   onOpenDestination: (destination: DestinationSummary) => void;
-  onPresentRegion: (region: RegionRef) => void;
   onOpenRegionMap: (region: RegionRef) => void;
 }
 
@@ -83,7 +82,6 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
   focusContinent,
   focusDestination,
   onOpenDestination,
-  onPresentRegion,
   onOpenRegionMap,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -782,7 +780,6 @@ export const GlobeView: React.FC<GlobeViewProps> = ({
           <RegionPanel
             region={selected}
             onClose={() => setSelected(null)}
-            onPresent={onPresentRegion}
             onOpenMap={onOpenRegionMap}
             onOpenDestination={onOpenDestination}
           />

@@ -1,0 +1,301 @@
+﻿country_folder,country,destination_folder,destination,target_images
+Switzerland,Switzerland,01_Lauterbrunnen_Valley,Lauterbrunnen Valley,3
+Switzerland,Switzerland,02_Matterhorn,Matterhorn,3
+Switzerland,Switzerland,03_Lake_Oeschinen,Lake Oeschinen,3
+Switzerland,Switzerland,04_Rhine_Falls,Rhine Falls,3
+Switzerland,Switzerland,05_Jungfraujoch,Jungfraujoch,3
+Switzerland,Switzerland,06_Grindelwald,Grindelwald,3
+Switzerland,Switzerland,07_Lake_Brienz,Lake Brienz,3
+Switzerland,Switzerland,08_Interlaken,Interlaken,3
+Switzerland,Switzerland,09_Aletsch_Glacier,Aletsch Glacier,3
+Switzerland,Switzerland,10_Chapel_Bridge_Lucerne,Chapel Bridge Lucerne,3
+Switzerland,Switzerland,11_Chillon_Castle,Chillon Castle,3
+Switzerland,Switzerland,12_Creux_du_Van,Creux du Van,3
+Switzerland,Switzerland,13_Mount_Pilatus,Mount Pilatus,3
+Switzerland,Switzerland,14_Lavaux_Vineyards,Lavaux Vineyards,3
+Switzerland,Switzerland,15_Swiss_National_Park,Swiss National Park,3
+Italy,Italy,01_Colosseum,Colosseum,3
+Italy,Italy,02_Venice_Grand_Canal,Venice Grand Canal,3
+Italy,Italy,03_Leaning_Tower_of_Pisa,Leaning Tower of Pisa,3
+Italy,Italy,04_Amalfi_Coast,Amalfi Coast,3
+Italy,Italy,05_Dolomites,Dolomites,3
+Italy,Italy,06_Lake_Como,Lake Como,3
+Italy,Italy,07_Cinque_Terre,Cinque Terre,3
+Italy,Italy,08_Trevi_Fountain,Trevi Fountain,3
+Italy,Italy,09_Florence_Cathedral,Florence Cathedral,3
+Italy,Italy,10_Pompeii,Pompeii,3
+Italy,Italy,11_Mount_Etna,Mount Etna,3
+Italy,Italy,12_Blue_Grotto_Capri,Blue Grotto Capri,3
+Italy,Italy,13_Val_d_Orcia,Val d'Orcia,3
+Italy,Italy,14_St_Mark_s_Square_Venice,St Mark's Square Venice,3
+Italy,Italy,15_Alberobello,Alberobello,3
+France,France,01_Eiffel_Tower,Eiffel Tower,3
+France,France,02_Mont_Saint_Michel,Mont Saint Michel,3
+France,France,03_Palace_of_Versailles,Palace of Versailles,3
+France,France,04_Louvre_Museum,Louvre Museum,3
+France,France,05_French_Riviera,French Riviera,3
+France,France,06_Verdon_Gorge,Verdon Gorge,3
+France,France,07_Chamonix_Mont_Blanc,Chamonix Mont Blanc,3
+France,France,08_Annecy,Annecy,3
+France,France,09_Gorges_du_Tarn,Gorges du Tarn,3
+France,France,10_Dune_of_Pilat,Dune of Pilat,3
+France,France,11_Provence_Lavender_Fields,Provence Lavender Fields,3
+France,France,12_Pont_du_Gard,Pont du Gard,3
+France,France,13_Chateau_de_Chambord,Chateau de Chambord,3
+France,France,14_Etretat_Cliffs,Etretat Cliffs,3
+France,France,15_Calanques_National_Park,Calanques National Park,3
+Spain,Spain,01_Sagrada_Familia,Sagrada Familia,3
+Spain,Spain,02_Alhambra_Granada,Alhambra Granada,3
+Spain,Spain,03_Park_Guell,Park Guell,3
+Spain,Spain,04_Plaza_de_Espana_Seville,Plaza de Espana Seville,3
+Spain,Spain,05_Ibiza,Ibiza,3
+Spain,Spain,06_Mallorca,Mallorca,3
+Spain,Spain,07_Mount_Teide,Mount Teide,3
+Spain,Spain,08_Picos_de_Europa,Picos de Europa,3
+Spain,Spain,09_Caminito_del_Rey,Caminito del Rey,3
+Spain,Spain,10_Ronda,Ronda,3
+Spain,Spain,11_City_of_Arts_and_Sciences_Valencia,City of Arts and Sciences Valencia,3
+Spain,Spain,12_Guggenheim_Museum_Bilbao,Guggenheim Museum Bilbao,3
+Spain,Spain,13_Donana_National_Park,Donana National Park,3
+Spain,Spain,14_Playa_de_las_Catedrales,Playa de las Catedrales,3
+Spain,Spain,15_Bardenas_Reales,Bardenas Reales,3
+Greece,Greece,01_Santorini,Santorini,3
+Greece,Greece,02_Acropolis_of_Athens,Acropolis of Athens,3
+Greece,Greece,03_Meteora,Meteora,3
+Greece,Greece,04_Navagio_Beach,Navagio Beach,3
+Greece,Greece,05_Mykonos,Mykonos,3
+Greece,Greece,06_Melissani_Cave,Melissani Cave,3
+Greece,Greece,07_Mount_Olympus,Mount Olympus,3
+Greece,Greece,08_Delphi,Delphi,3
+Greece,Greece,09_Balos_Lagoon,Balos Lagoon,3
+Greece,Greece,10_Vikos_Gorge,Vikos Gorge,3
+Greece,Greece,11_Samaria_Gorge,Samaria Gorge,3
+Greece,Greece,12_Palace_of_Knossos,Palace of Knossos,3
+Greece,Greece,13_Red_Beach_Santorini,Red Beach Santorini,3
+Greece,Greece,14_Monemvasia,Monemvasia,3
+Greece,Greece,15_Shipwreck_viewpoint_Zakynthos,Shipwreck viewpoint Zakynthos,3
+Japan,Japan,01_Mount_Fuji,Mount Fuji,3
+Japan,Japan,02_Arashiyama_Bamboo_Forest,Arashiyama Bamboo Forest,3
+Japan,Japan,03_Fushimi_Inari_Taisha,Fushimi Inari Taisha,3
+Japan,Japan,04_Shibuya_Crossing,Shibuya Crossing,3
+Japan,Japan,05_Tokyo_Skytree,Tokyo Skytree,3
+Japan,Japan,06_Himeji_Castle,Himeji Castle,3
+Japan,Japan,07_Shirakawa_go,Shirakawa-go,3
+Japan,Japan,08_Nachi_Falls,Nachi Falls,3
+Japan,Japan,09_Lake_Kawaguchi,Lake Kawaguchi,3
+Japan,Japan,10_Itsukushima_Shrine,Itsukushima Shrine,3
+Japan,Japan,11_Jigokudani_Monkey_Park,Jigokudani Monkey Park,3
+Japan,Japan,12_Osaka_Castle,Osaka Castle,3
+Japan,Japan,13_Takachiho_Gorge,Takachiho Gorge,3
+Japan,Japan,14_Okinawa_Churaumi_Aquarium,Okinawa Churaumi Aquarium,3
+Japan,Japan,15_Hitachi_Seaside_Park,Hitachi Seaside Park,3
+Indonesia,Indonesia,01_Tegallalang_Rice_Terraces,Tegallalang Rice Terraces,3
+Indonesia,Indonesia,02_Mount_Bromo,Mount Bromo,3
+Indonesia,Indonesia,03_Komodo_National_Park,Komodo National Park,3
+Indonesia,Indonesia,04_Raja_Ampat,Raja Ampat,3
+Indonesia,Indonesia,05_Nusa_Penida,Nusa Penida,3
+Indonesia,Indonesia,06_Tumpak_Sewu_Waterfall,Tumpak Sewu Waterfall,3
+Indonesia,Indonesia,07_Sekumpul_Waterfall,Sekumpul Waterfall,3
+Indonesia,Indonesia,08_Borobudur_Temple,Borobudur Temple,3
+Indonesia,Indonesia,09_Prambanan_Temple,Prambanan Temple,3
+Indonesia,Indonesia,10_Mount_Rinjani,Mount Rinjani,3
+Indonesia,Indonesia,11_Ijen_Crater,Ijen Crater,3
+Indonesia,Indonesia,12_Uluwatu_Temple,Uluwatu Temple,3
+Indonesia,Indonesia,13_Lake_Toba,Lake Toba,3
+Indonesia,Indonesia,14_Pink_Beach_Komodo,Pink Beach Komodo,3
+Indonesia,Indonesia,15_Jatiluwih_Rice_Terraces,Jatiluwih Rice Terraces,3
+Thailand,Thailand,01_Maya_Bay,Maya Bay,3
+Thailand,Thailand,02_Phi_Phi_Islands,Phi Phi Islands,3
+Thailand,Thailand,03_Erawan_Falls,Erawan Falls,3
+Thailand,Thailand,04_Wat_Arun,Wat Arun,3
+Thailand,Thailand,05_Grand_Palace_Bangkok,Grand Palace Bangkok,3
+Thailand,Thailand,06_Railay_Beach,Railay Beach,3
+Thailand,Thailand,07_Phang_Nga_Bay,Phang Nga Bay,3
+Thailand,Thailand,08_Doi_Inthanon,Doi Inthanon,3
+Thailand,Thailand,09_Chiang_Mai_Old_City,Chiang Mai Old City,3
+Thailand,Thailand,10_Sukhothai_Historical_Park,Sukhothai Historical Park,3
+Thailand,Thailand,11_Khao_Sok_National_Park,Khao Sok National Park,3
+Thailand,Thailand,12_Similan_Islands,Similan Islands,3
+Thailand,Thailand,13_White_Temple_Chiang_Rai,White Temple Chiang Rai,3
+Thailand,Thailand,14_Ayutthaya_Historical_Park,Ayutthaya Historical Park,3
+Thailand,Thailand,15_Khao_Yai_National_Park,Khao Yai National Park,3
+India,India,01_Taj_Mahal_Agra,Taj Mahal Agra,3
+India,India,02_Dal_Lake_Srinagar,Dal Lake Srinagar,3
+India,India,03_Valley_of_Flowers_Uttarakhand,Valley of Flowers Uttarakhand,3
+India,India,04_Nohkalikai_Falls_Meghalaya,Nohkalikai Falls Meghalaya,3
+India,India,05_Hawa_Mahal_Jaipur,Hawa Mahal Jaipur,3
+India,India,06_Kerala_Backwaters_Alleppey,Kerala Backwaters Alleppey,3
+India,India,07_Pangong_Lake_Ladakh,Pangong Lake Ladakh,3
+India,India,08_Jog_Falls_Karnataka,Jog Falls Karnataka,3
+India,India,09_Great_Rann_of_Kutch,Great Rann of Kutch,3
+India,India,10_Amer_Fort_Jaipur,Amer Fort Jaipur,3
+India,India,11_Dudhsagar_Falls_Goa,Dudhsagar Falls Goa,3
+India,India,12_Living_Root_Bridges_Meghalaya,Living Root Bridges Meghalaya,3
+India,India,13_Varanasi_Ghats,Varanasi Ghats,3
+India,India,14_Hampi_Karnataka,Hampi Karnataka,3
+India,India,15_Andaman_Islands,Andaman Islands,3
+China,China,01_Great_Wall_of_China,Great Wall of China,3
+China,China,02_Zhangjiajie_National_Forest_Park,Zhangjiajie National Forest Park,3
+China,China,03_Forbidden_City_Beijing,Forbidden City Beijing,3
+China,China,04_Li_River_Guilin,Li River Guilin,3
+China,China,05_Huangguoshu_Waterfall,Huangguoshu Waterfall,3
+China,China,06_Jiuzhaigou_Valley,Jiuzhaigou Valley,3
+China,China,07_Tianmen_Mountain,Tianmen Mountain,3
+China,China,08_The_Bund_Shanghai,The Bund Shanghai,3
+China,China,09_Terracotta_Army_Xian,Terracotta Army Xian,3
+China,China,10_Potala_Palace_Lhasa,Potala Palace Lhasa,3
+China,China,11_West_Lake_Hangzhou,West Lake Hangzhou,3
+China,China,12_Mount_Huangshan,Mount Huangshan,3
+China,China,13_Longji_Rice_Terraces,Longji Rice Terraces,3
+China,China,14_Leshan_Giant_Buddha,Leshan Giant Buddha,3
+China,China,15_Zhangye_Danxia_Rainbow_Mountains,Zhangye Danxia Rainbow Mountains,3
+United_States,United States,01_Grand_Canyon_Arizona,Grand Canyon Arizona,3
+United_States,United States,02_Yosemite_National_Park,Yosemite National Park,3
+United_States,United States,03_Yellowstone_National_Park,Yellowstone National Park,3
+United_States,United States,04_Niagara_Falls_New_York,Niagara Falls New York,3
+United_States,United States,05_Statue_of_Liberty_New_York,Statue of Liberty New York,3
+United_States,United States,06_Golden_Gate_Bridge_San_Francisco,Golden Gate Bridge San Francisco,3
+United_States,United States,07_Antelope_Canyon_Arizona,Antelope Canyon Arizona,3
+United_States,United States,08_Monument_Valley,Monument Valley,3
+United_States,United States,09_Times_Square_New_York,Times Square New York,3
+United_States,United States,10_Horseshoe_Bend_Arizona,Horseshoe Bend Arizona,3
+United_States,United States,11_Zion_National_Park,Zion National Park,3
+United_States,United States,12_Denali_National_Park_Alaska,Denali National Park Alaska,3
+United_States,United States,13_Waikiki_Beach_Hawaii,Waikiki Beach Hawaii,3
+United_States,United States,14_Bryce_Canyon_Utah,Bryce Canyon Utah,3
+United_States,United States,15_Everglades_National_Park,Everglades National Park,3
+Canada,Canada,01_Moraine_Lake_Alberta,Moraine Lake Alberta,3
+Canada,Canada,02_Lake_Louise_Alberta,Lake Louise Alberta,3
+Canada,Canada,03_Niagara_Falls_Ontario,Niagara Falls Ontario,3
+Canada,Canada,04_Banff_National_Park,Banff National Park,3
+Canada,Canada,05_Jasper_National_Park,Jasper National Park,3
+Canada,Canada,06_Peyto_Lake,Peyto Lake,3
+Canada,Canada,07_Columbia_Icefield,Columbia Icefield,3
+Canada,Canada,08_CN_Tower_Toronto,CN Tower Toronto,3
+Canada,Canada,09_Old_Quebec_City,Old Quebec City,3
+Canada,Canada,10_Capilano_Suspension_Bridge,Capilano Suspension Bridge,3
+Canada,Canada,11_Whistler_British_Columbia,Whistler British Columbia,3
+Canada,Canada,12_Gros_Morne_National_Park,Gros Morne National Park,3
+Canada,Canada,13_Athabasca_Falls,Athabasca Falls,3
+Canada,Canada,14_Hopewell_Rocks,Hopewell Rocks,3
+Canada,Canada,15_Butchart_Gardens,Butchart Gardens,3
+Mexico,Mexico,01_Chichen_Itza,Chichen Itza,3
+Mexico,Mexico,02_Tulum_Archaeological_Zone,Tulum Archaeological Zone,3
+Mexico,Mexico,03_Hierve_el_Agua,Hierve el Agua,3
+Mexico,Mexico,04_Cenote_Ik_Kil,Cenote Ik Kil,3
+Mexico,Mexico,05_Copper_Canyon,Copper Canyon,3
+Mexico,Mexico,06_Mexico_City_Historic_Centre,Mexico City Historic Centre,3
+Mexico,Mexico,07_Teotihuacan,Teotihuacan,3
+Mexico,Mexico,08_Guanajuato,Guanajuato,3
+Mexico,Mexico,09_Sumidero_Canyon,Sumidero Canyon,3
+Mexico,Mexico,10_Palenque,Palenque,3
+Mexico,Mexico,11_Isla_Mujeres,Isla Mujeres,3
+Mexico,Mexico,12_Bacalar_Lagoon,Bacalar Lagoon,3
+Mexico,Mexico,13_El_Arco_Cabo_San_Lucas,El Arco Cabo San Lucas,3
+Mexico,Mexico,14_Nevado_de_Toluca,Nevado de Toluca,3
+Mexico,Mexico,15_Las_Coloradas,Las Coloradas,3
+Brazil,Brazil,01_Iguazu_Falls_Brazil,Iguazu Falls Brazil,3
+Brazil,Brazil,02_Christ_the_Redeemer_Rio_de_Janeiro,Christ the Redeemer Rio de Janeiro,3
+Brazil,Brazil,03_Sugarloaf_Mountain_Rio_de_Janeiro,Sugarloaf Mountain Rio de Janeiro,3
+Brazil,Brazil,04_Amazon_Rainforest_Brazil,Amazon Rainforest Brazil,3
+Brazil,Brazil,05_Lencois_Maranhenses,Lencois Maranhenses,3
+Brazil,Brazil,06_Fernando_de_Noronha,Fernando de Noronha,3
+Brazil,Brazil,07_Pantanal_Brazil,Pantanal Brazil,3
+Brazil,Brazil,08_Rio_de_Janeiro,Rio de Janeiro,3
+Brazil,Brazil,09_Chapada_Diamantina,Chapada Diamantina,3
+Brazil,Brazil,10_Bonito_Brazil,Bonito Brazil,3
+Brazil,Brazil,11_Ipanema_Beach,Ipanema Beach,3
+Brazil,Brazil,12_Cathedral_of_Brasilia,Cathedral of Brasilia,3
+Brazil,Brazil,13_Maracana_Stadium,Maracana Stadium,3
+Brazil,Brazil,14_Pedra_Azul,Pedra Azul,3
+Brazil,Brazil,15_Meeting_of_Waters_Manaus,Meeting of Waters Manaus,3
+Peru,Peru,01_Machu_Picchu,Machu Picchu,3
+Peru,Peru,02_Rainbow_Mountain_Vinicunca,Rainbow Mountain Vinicunca,3
+Peru,Peru,03_Huacachina,Huacachina,3
+Peru,Peru,04_Lake_Titicaca_Peru,Lake Titicaca Peru,3
+Peru,Peru,05_Colca_Canyon,Colca Canyon,3
+Peru,Peru,06_Sacred_Valley_Peru,Sacred Valley Peru,3
+Peru,Peru,07_Choquequirao,Choquequirao,3
+Peru,Peru,08_Nazca_Lines,Nazca Lines,3
+Peru,Peru,09_Historic_Centre_of_Cusco,Historic Centre of Cusco,3
+Peru,Peru,10_Gocta_Waterfall,Gocta Waterfall,3
+Peru,Peru,11_Paracas_National_Reserve,Paracas National Reserve,3
+Peru,Peru,12_Amazon_Rainforest_Iquitos,Amazon Rainforest Iquitos,3
+Peru,Peru,13_Sacsayhuaman,Sacsayhuaman,3
+Peru,Peru,14_Humantay_Lake,Humantay Lake,3
+Peru,Peru,15_Maras_Salt_Mines,Maras Salt Mines,3
+Egypt,Egypt,01_Pyramids_of_Giza,Pyramids of Giza,3
+Egypt,Egypt,02_Great_Sphinx_of_Giza,Great Sphinx of Giza,3
+Egypt,Egypt,03_Abu_Simbel_Temples,Abu Simbel Temples,3
+Egypt,Egypt,04_Valley_of_the_Kings,Valley of the Kings,3
+Egypt,Egypt,05_Karnak_Temple,Karnak Temple,3
+Egypt,Egypt,06_Luxor_Temple,Luxor Temple,3
+Egypt,Egypt,07_Nile_River_Egypt,Nile River Egypt,3
+Egypt,Egypt,08_White_Desert_National_Park_Egypt,White Desert National Park Egypt,3
+Egypt,Egypt,09_Siwa_Oasis,Siwa Oasis,3
+Egypt,Egypt,10_Ras_Mohammed_National_Park,Ras Mohammed National Park,3
+Egypt,Egypt,11_Mount_Sinai,Mount Sinai,3
+Egypt,Egypt,12_Philae_Temple,Philae Temple,3
+Egypt,Egypt,13_Bibliotheca_Alexandrina,Bibliotheca Alexandrina,3
+Egypt,Egypt,14_Citadel_of_Saladin_Cairo,Citadel of Saladin Cairo,3
+Egypt,Egypt,15_Colored_Canyon_Sinai,Colored Canyon Sinai,3
+South_Africa,South Africa,01_Table_Mountain,Table Mountain,3
+South_Africa,South Africa,02_Blyde_River_Canyon,Blyde River Canyon,3
+South_Africa,South Africa,03_Kruger_National_Park,Kruger National Park,3
+South_Africa,South Africa,04_Cape_Point,Cape Point,3
+South_Africa,South Africa,05_Gods_Window_Mpumalanga,Gods Window Mpumalanga,3
+South_Africa,South Africa,06_Victoria_and_Alfred_Waterfront,Victoria and Alfred Waterfront,3
+South_Africa,South Africa,07_Drakensberg_Mountains,Drakensberg Mountains,3
+South_Africa,South Africa,08_Tugela_Falls,Tugela Falls,3
+South_Africa,South Africa,09_Robben_Island,Robben Island,3
+South_Africa,South Africa,10_Boulders_Beach,Boulders Beach,3
+South_Africa,South Africa,11_Garden_Route_South_Africa,Garden Route South Africa,3
+South_Africa,South Africa,12_Addo_Elephant_National_Park,Addo Elephant National Park,3
+South_Africa,South Africa,13_Cango_Caves,Cango Caves,3
+South_Africa,South Africa,14_Hole_in_the_Wall_Wild_Coast,Hole in the Wall Wild Coast,3
+South_Africa,South Africa,15_Kirstenbosch_Botanical_Garden,Kirstenbosch Botanical Garden,3
+United_Arab_Emirates,United Arab Emirates,01_Burj_Khalifa_Dubai,Burj Khalifa Dubai,3
+United_Arab_Emirates,United Arab Emirates,02_Palm_Jumeirah_Dubai,Palm Jumeirah Dubai,3
+United_Arab_Emirates,United Arab Emirates,03_Sheikh_Zayed_Grand_Mosque_Abu_Dhabi,Sheikh Zayed Grand Mosque Abu Dhabi,3
+United_Arab_Emirates,United Arab Emirates,04_Museum_of_the_Future_Dubai,Museum of the Future Dubai,3
+United_Arab_Emirates,United Arab Emirates,05_Burj_Al_Arab_Dubai,Burj Al Arab Dubai,3
+United_Arab_Emirates,United Arab Emirates,06_Dubai_Frame,Dubai Frame,3
+United_Arab_Emirates,United Arab Emirates,07_Louvre_Abu_Dhabi,Louvre Abu Dhabi,3
+United_Arab_Emirates,United Arab Emirates,08_Jebel_Jais_Ras_Al_Khaimah,Jebel Jais Ras Al Khaimah,3
+United_Arab_Emirates,United Arab Emirates,09_Hatta_Dam,Hatta Dam,3
+United_Arab_Emirates,United Arab Emirates,10_Liwa_Oasis,Liwa Oasis,3
+United_Arab_Emirates,United Arab Emirates,11_Al_Fahidi_Historical_Neighbourhood,Al Fahidi Historical Neighbourhood,3
+United_Arab_Emirates,United Arab Emirates,12_Qasr_Al_Watan_Abu_Dhabi,Qasr Al Watan Abu Dhabi,3
+United_Arab_Emirates,United Arab Emirates,13_Ain_Dubai,Ain Dubai,3
+United_Arab_Emirates,United Arab Emirates,14_Al_Qudra_Lakes,Al Qudra Lakes,3
+United_Arab_Emirates,United Arab Emirates,15_Sharjah_Mosque,Sharjah Mosque,3
+New_Zealand,New Zealand,01_Milford_Sound,Milford Sound,3
+New_Zealand,New Zealand,02_Lake_Tekapo,Lake Tekapo,3
+New_Zealand,New Zealand,03_Aoraki_Mount_Cook,Aoraki Mount Cook,3
+New_Zealand,New Zealand,04_Hobbiton_Movie_Set,Hobbiton Movie Set,3
+New_Zealand,New Zealand,05_Huka_Falls,Huka Falls,3
+New_Zealand,New Zealand,06_Waitomo_Glowworm_Caves,Waitomo Glowworm Caves,3
+New_Zealand,New Zealand,07_Rotorua,Rotorua,3
+New_Zealand,New Zealand,08_Mount_Taranaki,Mount Taranaki,3
+New_Zealand,New Zealand,09_Franz_Josef_Glacier,Franz Josef Glacier,3
+New_Zealand,New Zealand,10_Queenstown_New_Zealand,Queenstown New Zealand,3
+New_Zealand,New Zealand,11_That_Wanaka_Tree,That Wanaka Tree,3
+New_Zealand,New Zealand,12_Cathedral_Cove,Cathedral Cove,3
+New_Zealand,New Zealand,13_Tongariro_National_Park,Tongariro National Park,3
+New_Zealand,New Zealand,14_Moeraki_Boulders,Moeraki Boulders,3
+New_Zealand,New Zealand,15_Lake_Pukaki,Lake Pukaki,3
+Australia,Australia,01_Great_Barrier_Reef,Great Barrier Reef,3
+Australia,Australia,02_Uluru,Uluru,3
+Australia,Australia,03_Sydney_Opera_House,Sydney Opera House,3
+Australia,Australia,04_Twelve_Apostles_Victoria,Twelve Apostles Victoria,3
+Australia,Australia,05_Blue_Mountains_National_Park,Blue Mountains National Park,3
+Australia,Australia,06_Bondi_Beach_Sydney,Bondi Beach Sydney,3
+Australia,Australia,07_Whitehaven_Beach,Whitehaven Beach,3
+Australia,Australia,08_Daintree_Rainforest,Daintree Rainforest,3
+Australia,Australia,09_Kakadu_National_Park,Kakadu National Park,3
+Australia,Australia,10_Lake_Hillier,Lake Hillier,3
+Australia,Australia,11_Horizontal_Falls,Horizontal Falls,3
+Australia,Australia,12_K_gari_Fraser_Island,K'gari Fraser Island,3
+Australia,Australia,13_Port_Campbell_National_Park,Port Campbell National Park,3
+Australia,Australia,14_Pinnacles_Desert_Western_Australia,Pinnacles Desert Western Australia,3
+Australia,Australia,15_Cradle_Mountain_Tasmania,Cradle Mountain Tasmania,3

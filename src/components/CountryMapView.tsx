@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { geoMercator, geoPath } from 'd3-geo';
-import { ArrowLeft, ArrowRight, Compass, Globe2, Play } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Compass, Globe2 } from 'lucide-react';
 import { getDestinationsByCountryId } from '../data/destinationsIndex';
 import { getContinentById } from '../data/geography';
-import type { CountryMeta, DestinationSummary, RegionRef } from '../types/wander';
+import type { CountryMeta, DestinationSummary } from '../types/wander';
 import { getCountryFeatureById, getCountryFitTarget, getWorldCountryFeatures } from '../utils/cartography';
 import { sized } from '../utils/images';
 import { ProgressiveImage } from './ProgressiveImage';
@@ -14,7 +14,6 @@ interface CountryMapViewProps {
   onSelectDestination: (destination: DestinationSummary) => void;
   onBackToContinent: () => void;
   onBackToGlobe: () => void;
-  onPresentRegion: (region: RegionRef) => void;
 }
 
 const VIEW_W = 1040;
@@ -25,7 +24,6 @@ export const CountryMapView: React.FC<CountryMapViewProps> = ({
   onSelectDestination,
   onBackToContinent,
   onBackToGlobe,
-  onPresentRegion,
 }) => {
   const continent = useMemo(() => getContinentById(country.continentId), [country.continentId]);
   const destinations = useMemo(() => getDestinationsByCountryId(country.id), [country.id]);
@@ -149,14 +147,7 @@ export const CountryMapView: React.FC<CountryMapViewProps> = ({
               <dd className="font-medium">{country.bestSeason}</dd>
             </div>
           </dl>
-          <button
-            onClick={() =>
-              onPresentRegion({ kind: 'country', continentId: country.continentId, countryId: country.id, countryName: country.name })
-            }
-            className="mt-4 inline-flex items-center gap-2 rounded-full bg-cobalt px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1640d6]"
-          >
-            <Play className="h-4 w-4 fill-current" /> Present {country.name}
-          </button>
+          
         </div>
 
         <div className="flex-1 space-y-1 overflow-y-auto p-4">

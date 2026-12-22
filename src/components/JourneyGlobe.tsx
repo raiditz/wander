@@ -31,14 +31,9 @@ export function JourneyGlobe() {
     tex.anisotropy = 8;
     const holder = new THREE.Group();
     const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 96), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 }));
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(1.16, 64, 64), new THREE.ShaderMaterial({
-      transparent: true, side: THREE.BackSide, depthWrite: false,
-      vertexShader: 'varying vec3 n; void main(){ n = normalize(normalMatrix*normal); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: 'varying vec3 n; void main(){ float a = smoothstep(0.0, 0.55, -n.z); gl_FragColor = vec4(0.45, 0.9, 0.85, a*a*0.75); }',
-    }));
     const pin = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 16), new THREE.MeshBasicMaterial({ color: '#f4fffb' }));
     earth.add(pin);
-    holder.add(earth, glow);
+    holder.add(earth);
     const sun = new THREE.DirectionalLight('#ffffff', 2.4);
     sun.position.set(-1, 0.8, 1.2);
     scene.add(holder, sun, new THREE.AmbientLight('#9fd8ff', 0.9));

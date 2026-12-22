@@ -1,3 +1,4 @@
+import { PLACES } from '../data/places';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight, Compass, Globe2, Search, X } from 'lucide-react';
@@ -8,6 +9,7 @@ import { sized } from '../utils/images';
 import { ProgressiveImage } from './ProgressiveImage';
 
 interface SearchOverlayProps {
+  onSelectPlace: (country: string, place: string) => void;
   isOpen: boolean;
   initialQuery?: string;
   onClose: () => void;
@@ -16,6 +18,7 @@ interface SearchOverlayProps {
 }
 
 export const SearchOverlay: React.FC<SearchOverlayProps> = ({
+  onSelectPlace,
   isOpen,
   initialQuery = '',
   onClose,
@@ -108,6 +111,9 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
             </div>
 
             <div className="max-h-[56vh] space-y-5 overflow-y-auto p-4 sm:p-5">
+              {query.trim().length > 1 && Object.entries(PLACES).flatMap(([c, [, l]]) => l.map(([, n]) => [c, n])).filter(([c, n]) => `${n} ${c}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 15).map(([c, n]) => (
+                <button key={c + n} onClick={() => onSelectPlace(c, n)} className="!mt-1 block w-full rounded-xl px-3 py-2 text-left hover:bg-[#e4f3f0]"><b>{n}</b> <span className="opacity-60">{c}</span></button>
+              ))}
               {continents.length > 0 && (
                 <div>
                   <p className="mb-2 px-1 text-sm font-semibold">Continents</p>

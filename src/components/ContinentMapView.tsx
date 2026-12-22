@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { geoNaturalEarth1, geoPath } from 'd3-geo';
-import { ArrowLeft, ArrowRight, Globe2, Play } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe2 } from 'lucide-react';
 import { CONTINENTS, FEATURED_COUNTRIES } from '../data/geography';
 import { getDestinationsByContinent, getDestinationsByCountryId } from '../data/destinationsIndex';
-import type { ContinentId, CountryMeta, DestinationSummary, RegionRef } from '../types/wander';
+import type { ContinentId, CountryMeta, DestinationSummary } from '../types/wander';
 import {
   boxToGeometry,
   CONTINENT_BOUNDS,
@@ -17,7 +17,6 @@ interface ContinentMapViewProps {
   onSelectCountry: (country: CountryMeta) => void;
   onSelectDestination: (destination: DestinationSummary) => void;
   onBackToGlobe: () => void;
-  onPresentRegion: (region: RegionRef) => void;
 }
 
 const VIEW_W = 1100;
@@ -28,7 +27,6 @@ export const ContinentMapView: React.FC<ContinentMapViewProps> = ({
   onSelectCountry,
   onSelectDestination,
   onBackToGlobe,
-  onPresentRegion,
 }) => {
   const continent = useMemo(() => CONTINENTS.find((c) => c.id === continentId) ?? CONTINENTS[0], [continentId]);
   const [hoveredCountryId, setHoveredCountryId] = useState<string | null>(null);
@@ -188,12 +186,7 @@ export const ContinentMapView: React.FC<ContinentMapViewProps> = ({
           </button>
           <h1 className="mt-4 text-[2.4rem] font-bold leading-none tracking-[-0.05em]">{continent.name}</h1>
           <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate">{continent.description}</p>
-          <button
-            onClick={() => onPresentRegion({ kind: 'continent', continentId })}
-            className="mt-4 inline-flex items-center gap-2 rounded-full bg-cobalt px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1640d6]"
-          >
-            <Play className="h-4 w-4 fill-current" /> Present {continent.name}
-          </button>
+          
         </div>
         <div className="flex-1 space-y-5 overflow-y-auto p-4">
           <div>

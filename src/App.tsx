@@ -7,8 +7,9 @@ import { Homepage } from './components/Homepage';
 import { GlobeView } from './components/GlobeView';
 import { ContinentMapView } from './components/ContinentMapView';
 import { CountryMapView } from './components/CountryMapView';
-import { DestinationDeck } from './presentation/DestinationDeck';
-import { RegionDeck } from './presentation/RegionDeck';
+import { CountryPortfolio, PlaceStory } from './components/Explore';
+import { PLACES } from './data/places';
+import { wipe } from './utils/wipe';
 import { SearchOverlay } from './components/SearchOverlay';
 import { FEATURED_COUNTRIES, getContinentById } from './data/geography';
 import { getDestinationBySlug } from './data/destinationsIndex';
@@ -84,7 +85,7 @@ export function App() {
   const [activeMode, setActiveMode] = useState<ExplorationMode>('all');
   const [globeFocusContinent, setGlobeFocusContinent] = useState<ContinentId | null>(null);
   const [globeFocusDestination, setGlobeFocusDestination] = useState<DestinationSummary | null>(null);
-  const [regionDeck, setRegionDeck] = useState<RegionRef | null>(null);
+  const [folio, setFolio] = useState<[string, string?] | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchSeed, setSearchSeed] = useState('');
   const [curtain, setCurtain] = useState<'idle' | 'cover' | 'reveal'>('idle');
@@ -122,7 +123,6 @@ export function App() {
   useEffect(() => {
     const onPopState = () => {
       setRoute(parsePathname(window.location.pathname));
-      setRegionDeck(null);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -144,7 +144,6 @@ export function App() {
   }, [searchOpen]);
 
   const handleGoHome = () => {
-    setRegionDeck(null);
     setGlobeFocusContinent(null);
     setGlobeFocusDestination(null);
     if (routeRef.current.viewLevel === 'home') {
@@ -155,7 +154,6 @@ export function App() {
   };
 
   const handleEnterGlobe = (focusContinent?: ContinentId, focusDest?: DestinationSummary) => {
-    setRegionDeck(null);
     setGlobeFocusContinent(focusContinent ?? null);
     setGlobeFocusDestination(focusDest ?? null);
     navigate({
@@ -167,18 +165,15 @@ export function App() {
   };
 
   const handleSelectContinent = (continentId: ContinentId) => {
-    setRegionDeck(null);
     navigate({ viewLevel: 'continent', continentId, country: null, destination: null });
   };
 
   const handleSelectCountry = (country: CountryMeta) => {
-    setRegionDeck(null);
     navigate({ viewLevel: 'country', continentId: country.continentId, country, destination: null });
   };
 
   /** Open the presentation for a destination (from anywhere). */
   const handleOpenDestination = (dest: DestinationSummary) => {
-    setRegionDeck(null);
     setSearchOpen(false);
     const current = routeRef.current;
     if (current.viewLevel !== 'destination') returnTo.current = current;
@@ -204,13 +199,6 @@ export function App() {
     } else {
       handleGoHome();
     }
-  };
-
-  const handleLocateInCountry = (dest: DestinationSummary) => {
-    returnTo.current = null;
-    const country = FEATURED_COUNTRIES[dest.countryId];
-    if (country) handleSelectCountry(country);
-    else handleSelectContinent(dest.continentId);
   };
 
   /** Country map for any country on the globe, curated or not. */
@@ -289,12 +277,12 @@ export function App() {
         {underlying.viewLevel === 'home' && (
           <Homepage
             key="view-home"
-            onEnterGlobe={handleEnterGlobe}
+            onEnterGlobe={(c, d) => wipe(c ? 'split' : 'circle', () => handleEnterGlobe(c, d))}
             onOpenSearch={(q = '') => {
               setSearchSeed(q);
               setSearchOpen(true);
             }}
-            onPreviewDestination={handleOpenDestination}
+            onPreviewDestination={(d) => wipe('bars', () => handleOpenDestination(d))}
           />
         )}
 
@@ -306,7 +294,6 @@ export function App() {
             focusContinent={globeFocusContinent}
             focusDestination={globeFocusDestination}
             onOpenDestination={handleOpenDestination}
-            onPresentRegion={setRegionDeck}
             onOpenRegionMap={handleOpenRegionMap}
           />
         )}
@@ -318,50 +305,34 @@ export function App() {
             onSelectCountry={handleSelectCountry}
             onSelectDestination={handleOpenDestination}
             onBackToGlobe={() => handleEnterGlobe(underlying.continentId ?? undefined)}
-            onPresentRegion={setRegionDeck}
           />
         )}
 
         {underlying.viewLevel === 'country' && underlying.country && (
-          <CountryMapView
+          (PLACES[underlying.country.name] ? (
+          <CountryPortfolio
+            key={underlying.country.name}
+            country={underlying.country.name}
+            onBack={() => handleEnterGlobe(underlying.country!.continentId)}
+          />
+        ) : <CountryMapView
             key={`view-country-${underlying.country.id}`}
             country={underlying.country}
             onSelectDestination={handleOpenDestination}
             onBackToContinent={() => handleSelectContinent(underlying.country!.continentId)}
             onBackToGlobe={() => handleEnterGlobe(underlying.country!.continentId)}
-            onPresentRegion={setRegionDeck}
-          />
+          />)
         )}
       </AnimatePresence>
 
-      {/* Presentations */}
-      <AnimatePresence>
-        {route.viewLevel === 'destination' && route.destination && (
-          <DestinationDeck
-            key={`deck-${route.destination.slug}`}
-            destination={route.destination}
-            onClose={handleCloseDestination}
-            onOpenGlobe={(dest) => handleEnterGlobe(dest.continentId, dest)}
-            onOpenCountryMap={handleLocateInCountry}
-            onOpenDestination={handleOpenDestination}
-          />
-        )}
-        {regionDeck && (
-          <RegionDeck
-            key={`region-${regionDeck.kind}-${regionDeck.countryId ?? regionDeck.continentId}`}
-            region={regionDeck}
-            onClose={() => setRegionDeck(null)}
-            onOpenDestination={handleOpenDestination}
-            onOpenGlobe={() => {
-              setRegionDeck(null);
-              if (routeRef.current.viewLevel !== 'globe') handleEnterGlobe(regionDeck.continentId ?? undefined);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {route.viewLevel === 'destination' && route.destination && (
+        <PlaceStory name={route.destination.name} country={route.destination.country} dir={route.destination.slug} onBack={handleCloseDestination} />
+      )}
+      {folio && <CountryPortfolio key={folio[0] + folio[1]} country={folio[0]} first={folio[1]} onBack={() => setFolio(null)} />}
 
       <SearchOverlay
         isOpen={searchOpen}
+        onSelectPlace={(c, pl) => { setSearchOpen(false); wipe('circle', () => setFolio([c, pl])); }}
         initialQuery={searchSeed}
         onClose={() => setSearchOpen(false)}
         onSelectDestination={handleOpenDestination}
