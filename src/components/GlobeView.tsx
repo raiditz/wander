@@ -1,655 +1,189 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { AnimatePresence, motion } from 'framer-motion';
-import { MousePointer2, Minus, Plus, RotateCcw } from 'lucide-react';
-import { CONTINENTS, FEATURED_COUNTRIES, getContinentForCountryId } from '../data/geography';
-import type {
-  ContinentId,
-  RegionRef,
-} from '../types/wander';
-import {
-  createHighlightPainter,
-  getCountryFocus,
-  latLngToVector3,
-  pickCountry,
-  vector3ToLatLng,
-  type HighlightPainter,
-  type PickedCountry,
-} from '../utils/cartography';
-import { createEarthRig, EARTH_RADIUS, type EarthRig } from '../globe/earth';
-import { addBorders } from '../globe/detail';
-import { RegionPanel } from './RegionPanel';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { geoCentroid, geoContains } from 'd3-geo';
+import { COUNTRIES, continentOf } from './Showcase';
+import { PLANETS, buildSolar, longitude, size } from '../utils/solar';
+import { SHAPES, useAdmin, useIntro } from '../utils/data';
 
-const FOV = 36;
-const MIN_DIST = 1.12;
-const MAX_DIST = 7;
-const DEFAULT_DIST = 3.9;
+const vec = (lng: number, lat: number, r = 1) => new THREE.Vector3().setFromSphericalCoords(r, THREE.MathUtils.degToRad(90 - lat), THREE.MathUtils.degToRad(lng + 90));
+const lines = (rings: [number, number][][], color: string, r: number, opacity: number) => {
+  const p: THREE.Vector3[] = [];
+  rings.forEach((ring) => ring.slice(1).forEach((c, i) => p.push(vec(ring[i][0], ring[i][1], r), vec(c[0], c[1], r))));
+  return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(p), new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+};
+const CENTRES: Record<string, [number, number]> = { africa: [20, 3], asia: [90, 35], europe: [15, 52], 'north-america': [-100, 45], 'south-america': [-60, -18], oceania: [140, -25], antarctica: [0, -85] };
+const lookup = (f: any) => COUNTRIES.find((c) => c.ccn3 === f?.id || c.name.common === f?.properties.name);
 
-interface CamState {
-  lat: number;
-  lng: number;
-  dist: number;
-  distTarget: number;
-  target: { lat: number; lng: number } | null;
-  velLat: number;
-  velLng: number;
-  dragging: boolean;
-  autoSpin: boolean;
-  lastInteract: number;
-  shift: number;
-}
+const Hud = ({ i }: { i: number }) => {
+  const [name, km, au, period, , , day, temp, g, mass, esc, moons, main] = PLANETS[i];
+  const rows: [string, string][][] = [
+    [['Mean radius', `${km.toLocaleString()} km`], ['Mass', `${mass} ×10²⁴ kg`], ['Surface gravity', `${g} m/s²`], ['Escape velocity', `${esc} km/s`], ['Mean temperature', `${temp} °C`], ['Rotation period', day]],
+    [['Distance from Sun', `${au} AU`], ['Orbital period', `${period.toLocaleString()} days`], ['Orbital speed', `${((2 * Math.PI * au * 149597870) / (period * 86400)).toFixed(2)} km/s`], ['Sunlight delay', `${((au * 499) / 60).toFixed(1)} min`], ['Mean longitude today', `${longitude(i).toFixed(1)}°`], ['Size vs Earth', `${(size(km) ** 2).toFixed(2)}×`]],
+  ];
+  return (
+    <div key={name} className="pointer-events-none absolute inset-x-3 top-32 flex justify-between gap-3 font-mono text-xs sm:inset-x-6 sm:text-sm">
+      {rows.map((col, c) => (
+        <div key={c} className={`w-44 border-[#7cc4ff]/60 sm:w-64 ${c ? 'border-r pr-3 text-right' : 'border-l pl-3'}`}>
+          <h2 className="mb-2 font-serif text-3xl sm:text-5xl">{c ? 'Orbit' : name}</h2>
+          {col.map(([a, b]) => <p key={a} className="border-b border-white/10 py-1"><span className="block text-[#7cc4ff]">{a}</span>{b}</p>)}
+          {c === 0 && <p className="py-2">Known moons: {moons}{main && <span className="block text-white/60">Shown: {main.split(',').join(', ')}</span>}</p>}
+        </div>
+      ))}
+    </div>
+  );
+};
 
-function regionFromCountry(id: string, name: string): RegionRef {
-  const meta = FEATURED_COUNTRIES[id];
-  return {
-    kind: 'country',
-    continentId: meta?.continentId ?? getContinentForCountryId(id),
-    countryId: id,
-    countryName: meta?.name ?? name,
-  };
-}
-
-export const GlobeView = ({ onSolar, fromSpace, focusContinent, focusDestination, onOpenRegionMap }: {
-  onSolar: () => void; fromSpace: boolean; focusContinent: ContinentId | null;
-  focusDestination: { coords: { lat: number; lng: number } } | null; onOpenRegionMap: (r: RegionRef) => void;
-}) => {
-  const solarRef = useRef(onSolar);
-  const [capitals, setCapitals] = useState<[string, number, number][]>([]);
-  const capRef = useRef(capitals);
-  capRef.current = capitals;
-  useEffect(() => { fetch(`${import.meta.env.BASE_URL}data/capitals.json`).then((r) => r.json()).then(setCapitals); }, []);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const tooltipRef = useRef<HTMLDivElement>(null);
-  const pinRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const stageRef = useRef<HTMLDivElement>(null);
-
-  const [hover, setHover] = useState<{ id: string; name: string } | null>(null);
-  const [selected, setSelected] = useState<RegionRef | null>(null);
-  const [telemetry, setTelemetry] = useState({ lat: 0, lng: 0, km: 0 });
-  const [ready, setReady] = useState(false);
-  const [webglFailed, setWebglFailed] = useState(false);
-  const [showHint, setShowHint] = useState(true);
-
-  // Camera + interaction state lives in a ref so the render loop never triggers React renders
-  const cam = useRef<CamState>({
-    lat:
-      focusDestination?.coords.lat ??
-      (focusContinent ? CONTINENTS.find((c) => c.id === focusContinent)!.center.lat : 22),
-    lng:
-      focusDestination?.coords.lng ??
-      (focusContinent ? CONTINENTS.find((c) => c.id === focusContinent)!.center.lng : 16),
-    dist: focusDestination ? 2.4 : focusContinent ? 3.1 : fromSpace ? MAX_DIST : DEFAULT_DIST,
-    distTarget: focusDestination ? 2.2 : focusContinent ? 3.0 : fromSpace ? MAX_DIST - 0.8 : DEFAULT_DIST,
-    target: null,
-    velLat: 0,
-    velLng: 0,
-    dragging: false,
-    autoSpin: !focusContinent && !focusDestination,
-    lastInteract: performance.now(),
-    shift: 0,
-  });
-
-  const hoverRef = useRef<string | null>(null);
-  const selectedRef = useRef<RegionRef | null>(selected);
-  selectedRef.current = selected;
-  const painterRef = useRef<{ painter: HighlightPainter; texture: THREE.CanvasTexture } | null>(null);
-
-  // Imperative controls used by both the render-loop handlers and React buttons
-  const ctl = useRef({
-    flyTo: (_lat: number, _lng: number, _dist: number) => {},
-    zoom: (_delta: number) => {},
-    reset: () => {},
-  });
-
-  const selectCountry = useCallback((p: PickedCountry) => {
-    const meta = FEATURED_COUNTRIES[p.id];
-    const focus = getCountryFocus(p.feature);
-    setSelected(regionFromCountry(p.id, p.name));
-    ctl.current.flyTo(
-      meta?.center.lat ?? focus.lat,
-      meta?.center.lng ?? focus.lng,
-      Math.min(3.3, Math.max(1.9, 1.55 + focus.span * 0.03))
-    );
-  }, []);
-
-  const selectContinent = useCallback((id: ContinentId) => {
-    const c = CONTINENTS.find((item) => item.id === id);
-    if (!c) return;
-    setSelected({ kind: 'continent', continentId: id });
-    ctl.current.flyTo(c.center.lat, c.center.lng, 3.05);
-  }, []);
-
-  /* ------------------------------------------------------------------ */
-  /* Highlight overlay repaint                                            */
-  /* ------------------------------------------------------------------ */
-  const repaint = useCallback(() => {
-    const p = painterRef.current;
-    if (!p) return;
-    const sel = selectedRef.current;
-    let ids: string[] = [];
-    if (sel?.kind === 'country' && sel.countryId) ids = [sel.countryId];
-    if (sel?.kind === 'continent' && sel.continentId) {
-      const c = CONTINENTS.find((item) => item.id === sel.continentId);
-      ids = c ? c.countryIds : [];
-    }
-    p.painter.paint(ids, hoverRef.current, sel?.kind === 'country');
-    p.texture.needsUpdate = true;
-  }, []);
+export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?: string | null; onOpenRegionMap: (r: any) => void }) => {
+  const host = useRef<HTMLDivElement>(null);
+  const tag = useRef<HTMLDivElement>(null);
+  const labels = useRef<(HTMLButtonElement | null)[]>([]);
+  const api = useRef<{ show: (a: any) => void; zoom: (k: number) => void; select: (i: number | null) => void; grow: (k: number) => void; home: () => void } | null>(null);
+  const [picked, setPicked] = useState<any>(null);
+  const [near, setNear] = useState<any>(null);
+  const [planet, setPlanet] = useState<number | null>(null);
+  const [far, setFar] = useState(false);
+  const [grow, setGrow] = useState(1);
+  const active = picked ?? near;
+  const admin = useAdmin(active?.cca3);
+  const intro = useIntro(picked?.name.common);
 
   useEffect(() => {
-    hoverRef.current = hover?.id ?? null;
-    repaint();
-  }, [hover, selected, repaint]);
-
-  // Warm the country index so the first hover is instant; close panel with Escape
-  useEffect(() => {
-    pickCountry(0, 0);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelected(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  /* ------------------------------------------------------------------ */
-  /* Three.js scene                                                       */
-  /* ------------------------------------------------------------------ */
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    } catch {
-      setWebglFailed(true);
-      return;
-    }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setClearColor(0x000000, 0);
-    const dom = renderer.domElement;
-    dom.style.touchAction = 'none';
-    dom.style.display = 'block';
-    container.appendChild(dom);
-
+    const el = host.current!;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 200);
-    const rig: EarthRig = createEarthRig(renderer, () => setReady(true));
-    scene.add(rig.group);
+    const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 6000);
+    cam.position.copy(vec(...(CENTRES[focusContinent ?? ''] ?? [70, 20]), 4));
+    const loader = new THREE.TextureLoader();
+    const tex = (f: string, srgb = false) => { const t = loader.load(`/earth/${f}`); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t; };
+    const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 128), new THREE.MeshPhongMaterial({ map: tex('earth_atmos_2048.jpg', true), normalMap: tex('earth_normal_2048.jpg'), specularMap: tex('earth_specular_2048.jpg'), shininess: 18 }));
+    const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.008, 96, 96), new THREE.MeshLambertMaterial({ map: tex('earth_clouds_1024.png', true), transparent: true, depthWrite: false }));
+    const borders = lines(SHAPES.flatMap((f) => (f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.flat())), '#dbeefe', 1.002, 0.35);
+    const stars = new THREE.Points(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 1800 }, () => new THREE.Vector3().randomDirection().multiplyScalar(2500))), new THREE.PointsMaterial({ color: '#cfe6ff', size: 1.4, sizeAttenuation: false }));
+    const sun = new THREE.DirectionalLight('#fff6ea', 2.2);
+    scene.add(earth, clouds, borders, stars, sun, new THREE.AmbientLight('#9cc4ff', 0.8));
+    const controls = new OrbitControls(cam, renderer.domElement);
+    Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: 1.25, maxDistance: 800, zoomSpeed: 0.7 });
+    const solar = buildSolar(scene);
+    let sel: number | null = null, k = 1, fly = 0;
+    const dist = () => cam.position.distanceTo(controls.target);
 
-    let width = container.clientWidth || window.innerWidth;
-    let height = container.clientHeight || window.innerHeight;
-
-    const applySize = () => {
-      width = container.clientWidth || window.innerWidth;
-      height = container.clientHeight || window.innerHeight;
-      renderer.setSize(width, height, false);
-      dom.style.width = `${width}px`;
-      dom.style.height = `${height}px`;
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+    let states: THREE.LineSegments | null = null, data: any = null, goal: THREE.Vector3 | null = null;
+    const clear = () => { if (states) { scene.remove(states); states.geometry.dispose(); states = null; } };
+    api.current = {
+      show: (d) => { clear(); data = d; if (d) { states = lines(d.states.flatMap((s: any) => s.r), '#ffd98a', 1.003, 0.9); scene.add(states); } },
+      zoom: (f) => { fly = THREE.MathUtils.clamp(dist() * f, controls.minDistance, 800); },
+      select: (i) => { sel = i; setPlanet(i); setPicked(null); goal = null; fly = i === null ? 320 : solar.planets[i].r * k * (PLANETS[i][12] ? 13 : 5); controls.minDistance = i === null ? 1.25 : solar.planets[i].r * k * 1.8; },
+      grow: (v) => { k = v; if (sel !== null) api.current!.select(sel); },
+      home: () => { sel = null; setPlanet(null); controls.minDistance = 1.25; fly = 3.6; },
     };
-    applySize();
-    const ro = new ResizeObserver(applySize);
-    ro.observe(container);
+    const resize = () => { renderer.setSize(el.clientWidth, el.clientHeight); cam.aspect = el.clientWidth / el.clientHeight; cam.fov = cam.aspect < 1 ? 55 : 35; cam.updateProjectionMatrix(); };
+    resize(); addEventListener('resize', resize);
 
-    // Vector overlays (borders + hover/selection highlight)
-    const painter = createHighlightPainter(2048, 1024);
-    const highlightTex = new THREE.CanvasTexture(painter.canvas);
-    highlightTex.premultiplyAlpha = true;
-    highlightTex.anisotropy = 4;
-    highlightTex.colorSpace = THREE.NoColorSpace;
-    painterRef.current = { painter, texture: highlightTex };
-    const stateLines = addBorders(scene);
-    rig.setOverlays(null, highlightTex);
-    repaint();
-
-    /* ---- controls ---- */
-    const s = cam.current;
-    const pointers = new Map<number, { x: number; y: number }>();
-    let downAt = { x: 0, y: 0, t: 0 };
-    let moved = 0;
-    let pinchStart = 0;
-    let pinchDist = 0;
-    const pointerPos = { x: 0, y: 0, inside: false };
-    let hoverId: string | null = null;
-
-    const markInteract = () => {
-      s.lastInteract = performance.now();
-      s.autoSpin = false;
-      setShowHint(false);
-    };
-
-    const degPerPixel = () => {
-      const tanHalf = Math.tan((FOV * Math.PI) / 360);
-      return (57.2958 * tanHalf * Math.sqrt(Math.max(0.05, s.dist * s.dist - 1))) / (height / 2);
-    };
-
-    ctl.current.flyTo = (lat, lng, dist) => {
-      markInteract();
-      s.target = { lat, lng };
-      s.distTarget = dist;
-      s.velLat = 0;
-      s.velLng = 0;
-    };
-    ctl.current.zoom = (delta) => {
-      if (delta > 0 && s.distTarget >= MAX_DIST - 0.01) return solarRef.current();
-      markInteract();
-      s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, s.distTarget + delta));
-    };
-    ctl.current.reset = () => {
-      s.target = { lat: 20, lng: 14 };
-      s.distTarget = DEFAULT_DIST;
-      s.autoSpin = true;
-      s.lastInteract = performance.now();
-      setSelected(null);
-    };
-
-    // If we arrived with a focus, glide into place
-    if (focusDestination) {
-      ctl.current.flyTo(focusDestination.coords.lat, focusDestination.coords.lng, 2.2);
-    } else if (focusContinent) {
-      const c = CONTINENTS.find((item) => item.id === focusContinent);
-      if (c) ctl.current.flyTo(c.center.lat, c.center.lng, 3.0);
-    }
-
-    const ray = new THREE.Vector3();
-    const origin = new THREE.Vector3();
-    const hitPoint = new THREE.Vector3();
-
-    /** Screen point -> {lat,lng} on the globe, or null if it misses the planet. */
-    const screenToLatLng = (clientX: number, clientY: number) => {
-      const rect = dom.getBoundingClientRect();
-      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
-      const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
-      origin.copy(camera.position);
-      ray.set(nx, ny, 0.5).unproject(camera).sub(origin).normalize();
-      const b = origin.dot(ray);
-      const c = origin.lengthSq() - EARTH_RADIUS * EARTH_RADIUS;
-      const disc = b * b - c;
-      if (disc < 0) return null;
-      const t = -b - Math.sqrt(disc);
-      if (t < 0) return null;
-      hitPoint.copy(origin).addScaledVector(ray, t);
-      return vector3ToLatLng(hitPoint.x, hitPoint.y, hitPoint.z);
-    };
-
-    const handleTap = (x: number, y: number) => {
-      const hit = screenToLatLng(x, y);
-      const picked = hit ? pickCountry(hit.lat, hit.lng) : null;
-      if (picked) selectCountry(picked);
-      else setSelected(null);
-    };
-
-    const onPointerDown = (e: PointerEvent) => {
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      dom.setPointerCapture(e.pointerId);
-      markInteract();
-      s.target = null;
-      s.dragging = true;
-      downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
-      moved = 0;
-      if (pointers.size === 2) {
-        const [a, b] = [...pointers.values()];
-        pinchStart = Math.hypot(a.x - b.x, a.y - b.y);
-        pinchDist = s.distTarget;
-      }
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      pointerPos.x = e.clientX;
-      pointerPos.y = e.clientY;
-      pointerPos.inside = true;
-      if (tooltipRef.current) {
-        const rect = container.getBoundingClientRect();
-        tooltipRef.current.style.transform = `translate3d(${e.clientX - rect.left + 16}px, ${e.clientY - rect.top + 18}px, 0)`;
-      }
-
-      const prev = pointers.get(e.pointerId);
-      if (!prev) return;
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-      if (pointers.size === 2) {
-        const [a, b] = [...pointers.values()];
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinchStart > 0 && d > 0) {
-          if (pinchDist * (pinchStart / d) > MAX_DIST * 1.15) solarRef.current();
-          s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, pinchDist * (pinchStart / d)));
-        }
+    const ray = new THREE.Raycaster();
+    let down = [0, 0];
+    const onDown = (e: PointerEvent) => { down = [e.clientX, e.clientY]; goal = null; fly = 0; };
+    const onUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+      const b = renderer.domElement.getBoundingClientRect();
+      if (dist() > 25) {
+        const hits = PLANETS.map((_, i) => { const v = solar.world(i).project(cam); return [i, Math.hypot(((v.x + 1) / 2) * b.width + b.left - e.clientX, ((1 - v.y) / 2) * b.height + b.top - e.clientY), v.z]; }).filter((h) => h[1] < 34 && h[2] < 1).sort((x, y) => x[1] - y[1]);
+        if (hits[0]) api.current!.select(hits[0][0]);
         return;
       }
-
-      const dx = e.clientX - prev.x;
-      const dy = e.clientY - prev.y;
-      moved += Math.abs(dx) + Math.abs(dy);
-      const k = degPerPixel();
-      s.lng -= dx * k;
-      s.lat = Math.max(-82, Math.min(82, s.lat + dy * k));
-      s.velLng = -dx * k * 60;
-      s.velLat = dy * k * 60;
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), cam);
+      const hit = ray.intersectObject(earth)[0]?.point.normalize();
+      if (!hit) return;
+      const f = SHAPES.find((s) => geoContains(s, [THREE.MathUtils.radToDeg(Math.atan2(-hit.z, hit.x)), THREE.MathUtils.radToDeg(Math.asin(hit.y))]));
+      const c = lookup(f);
+      setPicked(c ?? null);
+      if (c) goal = vec(...(geoCentroid(f) as [number, number]), c.area > 3e6 ? 2.4 : 1.7);
     };
+    renderer.domElement.addEventListener('pointerdown', onDown);
+    renderer.domElement.addEventListener('pointerup', onUp);
+    renderer.domElement.addEventListener('wheel', () => { goal = null; fly = 0; });
 
-    const onPointerUp = (e: PointerEvent) => {
-      pointers.delete(e.pointerId);
-      if (dom.hasPointerCapture(e.pointerId)) dom.releasePointerCapture(e.pointerId);
-      if (pointers.size < 2) pinchStart = 0;
-      if (pointers.size === 0) {
-        s.dragging = false;
-        const isTap = moved < 8 && performance.now() - downAt.t < 450;
-        if (isTap) handleTap(e.clientX, e.clientY);
+    let frame = 0, n = 0;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      if (goal) { const len = THREE.MathUtils.lerp(cam.position.length(), goal.length(), 0.06); cam.position.lerp(goal, 0.06).setLength(len); if (cam.position.distanceTo(goal) < 0.005) goal = null; }
+      const want = sel !== null ? solar.world(sel) : solar.sunPos.clone().multiplyScalar(THREE.MathUtils.smoothstep(dist(), 40, 300));
+      const shift = want.sub(controls.target).multiplyScalar(0.07);
+      controls.target.add(shift); cam.position.add(shift);
+      if (fly) { const len = THREE.MathUtils.lerp(dist(), fly, 0.05); cam.position.sub(controls.target).setLength(len).add(controls.target); if (Math.abs(len - fly) < fly * 0.005) fly = 0; }
+      const d = dist();
+      const t = THREE.MathUtils.smoothstep(d, 5, 70) || 0;
+      const solarT = sel !== null ? 1 : t;
+      solar.update(solarT, k, performance.now());
+      earth.scale.setScalar(THREE.MathUtils.lerp(1, k, solarT));
+      clouds.scale.copy(earth.scale);
+      borders.visible = solarT < 0.2;
+      if (states) states.visible = solarT < 0.2;
+      controls.rotateSpeed = sel !== null ? 0.6 : THREE.MathUtils.clamp((d - 1) * 0.35, 0.08, 0.8);
+      controls.update();
+      clouds.rotation.y += 0.00012;
+      (clouds.material as THREE.MeshLambertMaterial).opacity = THREE.MathUtils.clamp(d - 1.8, 0, 0.8);
+      sun.intensity = 2.2 * (1 - solarT);
+      sun.position.copy(cam.position).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.7);
+      if (++n % 20 === 0) {
+        const u = cam.position.clone().normalize();
+        const p: [number, number] = [THREE.MathUtils.radToDeg(Math.atan2(-u.z, u.x)), THREE.MathUtils.radToDeg(Math.asin(u.y))];
+        setFar(d > 30 || sel !== null);
+        setNear(sel === null && d < 2 ? lookup(SHAPES.find((s) => geoContains(s, p))) ?? null : null);
       }
-    };
-
-    const onPointerLeave = () => {
-      pointerPos.inside = false;
-      if (hoverId !== null) {
-        hoverId = null;
-        setHover(null);
-      }
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      markInteract();
-      if (e.deltaY > 0 && s.distTarget >= MAX_DIST - 0.01) return solarRef.current();
-      s.distTarget = Math.max(MIN_DIST, Math.min(MAX_DIST, s.distTarget * Math.exp(e.deltaY * 0.0014)));
-    };
-
-    dom.addEventListener('pointerdown', onPointerDown);
-    dom.addEventListener('pointermove', onPointerMove);
-    dom.addEventListener('pointerup', onPointerUp);
-    dom.addEventListener('pointercancel', onPointerUp);
-    dom.addEventListener('pointerleave', onPointerLeave);
-    dom.addEventListener('wheel', onWheel, { passive: false });
-
-    /* ---- render loop ---- */
-    const clock = new THREE.Clock();
-    let raf = 0;
-    let frame = 0;
-    const camDir = new THREE.Vector3();
-    const pinVec = new THREE.Vector3();
-    const pinNormal = new THREE.Vector3();
-
-    const animate = () => {
-      raf = requestAnimationFrame(animate);
-      const dt = Math.min(0.05, clock.getDelta());
-      frame += 1;
-
-      // Fly-to
-      if (s.target) {
-        const k = 1 - Math.exp(-dt * 4.4);
-        const dLng = ((s.target.lng - s.lng + 540) % 360) - 180;
-        const dLat = s.target.lat - s.lat;
-        s.lat += dLat * k;
-        s.lng += dLng * k;
-        if (Math.abs(dLat) < 0.05 && Math.abs(dLng) < 0.05) s.target = null;
-      } else if (!s.dragging) {
-        // Inertia
-        s.lng += s.velLng * dt;
-        s.lat = Math.max(-82, Math.min(82, s.lat + s.velLat * dt));
-        const decay = Math.exp(-dt * 3.4);
-        s.velLng *= decay;
-        s.velLat *= decay;
-        // Resume the slow idle spin after a quiet moment
-        if (!s.autoSpin && !selectedRef.current && performance.now() - s.lastInteract > 6000) {
-          s.autoSpin = true;
-        }
-        if (s.autoSpin) s.lng += dt * 4.2;
-      }
-      s.dist += (s.distTarget - s.dist) * (1 - Math.exp(-dt * 5));
-
-      if (s.lng > 180) s.lng -= 360;
-      if (s.lng < -180) s.lng += 360;
-
-      // Shift the planet left to make room for the region panel on wide screens
-      const wantShift = selectedRef.current && window.innerWidth >= 768 ? 0.15 : 0;
-      s.shift += (wantShift - s.shift) * (1 - Math.exp(-dt * 5));
-      camera.setViewOffset(width, height, s.shift * width, 0, width, height);
-
-      const [cx, cy, cz] = latLngToVector3(s.lat, s.lng, s.dist);
-      camera.position.set(cx, cy, cz);
-      camera.lookAt(0, 0, 0);
-      camera.updateMatrixWorld();
-
-      rig.setSunFromCamera(camera);
-      rig.update(dt);
-      renderer.render(scene, camera);
-
-      // Hover picking
-      if (pointerPos.inside && !s.dragging && frame % 2 === 0) {
-        const hit = screenToLatLng(pointerPos.x, pointerPos.y);
-        const picked = hit ? pickCountry(hit.lat, hit.lng) : null;
-        const nextId = picked ? picked.id : null;
-        if (nextId !== hoverId) {
-          hoverId = nextId;
-          setHover(picked ? { id: picked.id, name: picked.name } : null);
-        }
-      }
-
-      stateLines.visible = s.dist < 2.6;
-      rig.group.traverse((o) => {
-        if ((o as any).material?.fragmentShader?.includes('uShift')) o.visible = s.dist > 2;
+      renderer.render(scene, cam);
+      labels.current.forEach((l, i) => {
+        if (!l) return;
+        const q = solar.world(i).project(cam);
+        l.style.display = solarT > 0.5 && q.z < 1 && sel === null ? 'block' : 'none';
+        l.style.transform = `translate(${((q.x + 1) / 2) * el.clientWidth + 10}px, ${((1 - q.y) / 2) * el.clientHeight - 10}px)`;
       });
-      camDir.copy(camera.position).normalize();
-      const used = new Set<string>();
-      for (const [name, lat, lng] of capRef.current) {
-        const el = pinRefs.current.get(name);
-        if (!el) continue;
-        pinVec.set(...latLngToVector3(lat, lng, 1.002));
-        const facing = pinNormal.copy(pinVec).normalize().dot(camDir) - 1 / s.dist;
-        pinVec.project(camera);
-        const sx = (pinVec.x * 0.5 + 0.5) * width;
-        const sy = (-pinVec.y * 0.5 + 0.5) * height;
-        const cell = `${Math.round(sx / 80)},${Math.round(sy / 22)}`;
-        const show = s.dist < 2.6 && facing > 0.02 && !used.has(cell);
-        if (show) used.add(cell);
-        el.style.display = show ? 'block' : 'none';
-        el.style.transform = `translate(${sx}px, ${sy}px)`;
-      }
-      if (stageRef.current) {
-        stageRef.current.dataset.zoomed = s.dist < 2.9 ? 'true' : 'false';
-      }
-
-      if (frame % 8 === 0) {
-        setTelemetry({
-          lat: Math.round(s.lat * 10) / 10,
-          lng: Math.round(s.lng * 10) / 10,
-          km: Math.round(((s.dist - EARTH_RADIUS) * 6371) / 10) * 10,
-        });
-      }
+      const cap = data?.capital, pin = tag.current!;
+      const v = cap && vec(cap.at[0], cap.at[1], 1.004);
+      const front = v && solarT < 0.1 && v.dot(cam.position) > 1;
+      pin.style.display = front ? 'block' : 'none';
+      if (front) { v.project(cam); pin.style.transform = `translate(${((v.x + 1) / 2) * el.clientWidth}px, ${((1 - v.y) / 2) * el.clientHeight}px)`; pin.lastElementChild!.textContent = cap.n; }
     };
-    animate();
-
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      dom.removeEventListener('pointerdown', onPointerDown);
-      dom.removeEventListener('pointermove', onPointerMove);
-      dom.removeEventListener('pointerup', onPointerUp);
-      dom.removeEventListener('pointercancel', onPointerUp);
-      dom.removeEventListener('pointerleave', onPointerLeave);
-      dom.removeEventListener('wheel', onWheel);
-      painterRef.current = null;
-      highlightTex.dispose();
-      rig.dispose();
-      renderer.dispose();
-      if (dom.parentNode === container) container.removeChild(dom);
-    };
-    // The scene is created once; everything it needs afterwards is read from refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Cursor feedback
-  useEffect(() => {
-    if (containerRef.current) {
-      containerRef.current.style.cursor = hover ? 'pointer' : 'grab';
-    }
-  }, [hover]);
-
-  const activeContinentId = selected?.continentId ?? null;
+    tick();
+    return () => { cancelAnimationFrame(frame); removeEventListener('resize', resize); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); };
+  }, [focusContinent]);
+  useEffect(() => api.current?.show(admin), [admin]);
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.6 }}
-      className="relative h-screen w-full select-none overflow-hidden bg-space text-white"
-      style={{
-        background: 'radial-gradient(ellipse at 50% 42%, #0b1a3a 0%, #060d20 45%, #02040b 100%)',
-      }}
-    >
-      <div ref={stageRef} data-zoomed="false" className="group/stage absolute inset-0">
-        {/* Three.js mount */}
-        <div ref={containerRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
-
-        {/* Loading veil */}
-        <AnimatePresence>
-          {!ready && !webglFailed && (
-            <motion.div
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.8 }}
-              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
-            >
-              <div className="flex items-center gap-3 rounded-full glass-dark px-5 py-2.5 text-sm text-white/80">
-                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/25 border-t-white" />
-                Loading Earth
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {webglFailed && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 px-6 text-center">
-            <p className="max-w-md text-lg font-medium">
-              Your browser could not start 3D graphics, so the globe is unavailable. You can still browse by
-              continent.
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {CONTINENTS.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => selectContinent(c.id)}
-                  className="rounded-full glass-dark px-4 py-2 text-sm hover:bg-white/15"
-                >
-                  {c.name}
-                </button>
-              ))}
-            </div>
+    <div data-nav-dark data-lenis-prevent className="fixed inset-0 bg-[radial-gradient(circle_at_50%_45%,#0d3a63,#051a31_45%,#01060e)] text-white">
+      <div ref={host} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
+      <div ref={tag} className="pointer-events-none absolute left-0 top-0 hidden"><span className="absolute -left-2 -top-2 h-4 w-4 animate-ping rounded-full bg-[#ffd98a]" /><span className="absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full bg-[#ffd98a]" /><span className="absolute left-3 -top-3 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-sm font-semibold" /></div>
+      {PLANETS.map((q, i) => (
+        <button key={q[0]} ref={(n) => { labels.current[i] = n; }} onClick={() => api.current?.select(i)} className="absolute left-0 top-0 hidden whitespace-nowrap text-left font-mono text-xs text-[#bfe2ff]"><b className="block text-sm text-white">{q[0]}</b>{q[2]} AU · {((2 * Math.PI * q[2] * 149597870) / (q[3] * 86400)).toFixed(1)} km/s</button>
+      ))}
+      {far && (
+        <div className="absolute inset-x-0 bottom-20 flex flex-col items-center gap-3 px-4">
+          <label className="flex items-center gap-3 rounded-full bg-black/60 px-5 py-2 text-sm">Planet size <input type="range" min="0.3" max="3.5" step="0.1" value={grow} onChange={(e) => { setGrow(+e.target.value); api.current?.grow(+e.target.value); }} /> {grow.toFixed(1)}×</label>
+          <div className="flex max-w-full gap-2 overflow-x-auto">
+            {PLANETS.map((q, i) => <button key={q[0]} aria-pressed={planet === i} onClick={() => api.current?.select(i)} className={`rounded-full border border-white/25 px-4 py-1.5 text-sm ${planet === i ? 'bg-white text-black' : 'bg-black/50'}`}>{q[0]}</button>)}
+            <button onClick={() => api.current?.select(null)} className="whitespace-nowrap rounded-full border border-white/25 bg-black/50 px-4 py-1.5 text-sm">Whole system</button>
+            <button onClick={() => api.current?.home()} className="whitespace-nowrap rounded-full bg-[#7cc4ff] px-4 py-1.5 text-sm font-semibold text-black">Back to Earth</button>
           </div>
-        )}
-
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          {capitals.map(([name]) => (
-            <div key={name} ref={(el) => { if (el) pinRefs.current.set(name, el); }} className="absolute left-0 top-0 hidden">
-              <span className="absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full border-2 border-white bg-beacon" />
-              <span className="absolute left-2.5 -top-2 whitespace-nowrap text-xs font-semibold [text-shadow:0_0_4px_#000]">{name}</span>
-            </div>
-          ))}
         </div>
-
-        {/* Country hover tooltip */}
-        <div
-          ref={tooltipRef}
-          className="pointer-events-none absolute left-0 top-0 z-20 hidden md:block"
-          style={{ transform: 'translate3d(-999px,-999px,0)' }}
-        >
-          <AnimatePresence>
-            {hover && (
-              <motion.div
-                key={hover.id}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="rounded-2xl bg-white px-3.5 py-2 text-ink shadow-[0_12px_30px_-8px_rgba(0,0,0,0.55)]"
-              >
-                <div className="text-sm font-semibold leading-tight">{hover.name}</div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </div>
-
-      {/* Telemetry + zoom (top right, slides left when the panel is open on wide screens) */}
-      <div
-        className={`pointer-events-auto absolute top-24 z-20 hidden flex-col items-end gap-2.5 transition-[right] duration-500 md:flex ${
-          selected ? 'right-[24rem]' : 'right-5 lg:right-8'
-        }`}
-      >
-        <div className="tnum rounded-full glass-dark px-4 py-2 text-xs text-white/80">
-          {Math.abs(telemetry.lat).toFixed(1)}°{telemetry.lat >= 0 ? 'N' : 'S'}{' '}
-          {Math.abs(telemetry.lng).toFixed(1)}°{telemetry.lng >= 0 ? 'E' : 'W'}
-          <span className="mx-2 text-white/30">|</span>
-          {telemetry.km.toLocaleString()} km up
-        </div>
-        <div className="flex flex-col gap-1 rounded-full glass-dark p-1">
-          <button
-            onClick={() => ctl.current.zoom(-0.6)}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
-            aria-label="Zoom in"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-          <button
-            onClick={() => ctl.current.zoom(0.6)}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
-            aria-label="Zoom out"
-          >
-            <Minus className="h-4 w-4" />
-          </button>
-          <button
-            onClick={() => ctl.current.reset()}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
-            aria-label="Reset view"
-            title="Reset view"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Bottom: hint + continent chips */}
-      <div
-        className={`pointer-events-none absolute inset-x-4 bottom-5 z-20 flex flex-col items-center gap-3 transition-[padding] duration-500 ${
-          selected ? 'max-md:hidden md:pr-[24rem]' : ''
-        }`}
-      >
-        <AnimatePresence>
-          {showHint && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              className="hidden items-center gap-2 rounded-full glass-dark px-4 py-1.5 text-xs text-white/80 sm:flex"
-            >
-              <MousePointer2 className="h-3.5 w-3.5" />
-              <span>Drag to turn the Earth, scroll to zoom (keep zooming out for space), click any country to open it</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-        <div className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-full glass-dark p-1 no-scrollbar">
-          {CONTINENTS.map((c) => {
-            const active = activeContinentId === c.id;
-            return (
-              <button
-                key={c.id}
-                onClick={() => selectContinent(c.id)}
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition ${
-                  active ? 'bg-white text-ink' : 'text-white/80 hover:bg-white/12 hover:text-white'
-                }`}
-              >
-                {c.name}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Region panel */}
-      <AnimatePresence mode="wait">
-        {selected && <RegionPanel region={selected} onClose={() => setSelected(null)} onOpenMap={onOpenRegionMap} />}
-      </AnimatePresence>
-    </motion.div>
+      )}
+      {planet !== null && <Hud i={planet} />}
+      <p className="pointer-events-none absolute left-6 top-24 text-sm text-white/70">{far ? 'Orbit distances compressed, sizes adjustable. Textures: Planet Pixel Emporium' : active ? `${active.name.common}: states and capital` : 'Drag to turn, click a country, zoom out for a surprise'}</p>
+      <div className="absolute bottom-6 left-6 flex gap-2">{[['+', 0.75], ['−', 1.33]].map(([s, k]) => <button key={s} aria-label={s === '+' ? 'Zoom in' : 'Zoom out'} onClick={() => api.current?.zoom(k as number)} className="h-11 w-11 rounded-full border border-white/30 bg-black/40 text-xl">{s}</button>)}</div>
+      {picked && (
+        <aside key={picked.cca3} className="absolute inset-x-3 bottom-20 max-h-[55vh] animate-[in_.6s_ease] overflow-y-auto rounded-3xl border border-white/15 bg-[#041a2b]/80 backdrop-blur-xl sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-24 sm:max-h-none sm:w-96">
+          <style>{'@keyframes in{from{opacity:0;transform:translateX(40px)}}'}</style>
+          <img src={`https://flagcdn.com/w640/${picked.cca2.toLowerCase()}.png`} alt={`Flag of ${picked.name.common}`} className="h-40 w-full object-cover" />
+          <div className="p-6">
+            <h2 className="font-serif text-5xl leading-none">{picked.name.common}</h2>
+            <p className="mt-3 text-[#7cc4ff]">{picked.subregion} · Capital {picked.capital?.[0] ?? 'none listed'}</p>
+            <p className="mt-4 line-clamp-6 text-white/80">{intro}</p>
+            <button onClick={() => onOpenRegionMap({ kind: 'country', countryId: picked.ccn3, countryName: picked.name.common, continentId: continentOf(picked) })} className="mt-6 w-full rounded-full bg-[#7cc4ff] py-3 font-semibold text-[#041a2b]">Open country</button>
+            <button onClick={() => setPicked(null)} className="mt-2 w-full py-2 text-white/60">Close</button>
+          </div>
+        </aside>
+      )}
+    </div>
   );
 };

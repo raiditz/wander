@@ -1,7 +1,7 @@
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
-import worldData from 'world-atlas/countries-50m.json';
+import worldData from 'world-atlas/countries-110m.json';
 import { geoBounds, geoCentroid, geoContains, geoEquirectangular, geoPath } from 'd3-geo';
 import type { ContinentId } from '../types/wander';
 import { getContinentForCountryId } from '../data/geography';

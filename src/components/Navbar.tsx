@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
 import type { ContinentMeta, CountryMeta, DestinationSummary, ViewLevel } from '../types/wander';
 
 interface NavbarProps {
@@ -11,7 +10,6 @@ interface NavbarProps {
   onEnterGlobe: () => void;
   onSelectContinent: (id: ContinentMeta['id']) => void;
   onBackToCountry: () => void;
-  onOpenSearch: () => void;
   onScrollToSection: (sectionId: string) => void;
 }
 
@@ -40,7 +38,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onEnterGlobe,
   onSelectContinent,
   onBackToCountry,
-  onOpenSearch,
   onScrollToSection,
 }) => {
   const isHome = viewLevel === 'home';
@@ -80,7 +77,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, [isHome]);
 
-  const dark = isGlobe || zones.r;
   const textClass = isGlobe || zones.l ? 'text-white' : 'text-ink';
   const centerClass = isGlobe || zones.c ? 'text-white' : 'text-ink';
   const barClass = !isHome && !isGlobe ? 'glass-light' : '';
@@ -136,17 +132,6 @@ export const Navbar: React.FC<NavbarProps> = ({
         )}
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={onOpenSearch}
-            aria-label="Search places"
-            className={`flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium transition ${
-              dark ? 'glass-dark text-white hover:bg-white/15' : 'glass-light text-ink hover:border-ink/30'
-            }`}
-          >
-            <Search className="h-4 w-4" />
-            <span className="hidden sm:inline">Search</span>
-            <kbd className="hidden rounded bg-black/5 px-1.5 py-0.5 text-[11px] text-slate md:inline">/</kbd>
-          </button>
           {!isGlobe && (
             <button
               onClick={onEnterGlobe}

@@ -8,7 +8,6 @@ import { JourneyGlobe } from './JourneyGlobe';
 
 interface HomepageProps {
   onEnterGlobe: (focusContinent?: ContinentId, focusDestination?: DestinationSummary) => void;
-  onOpenSearch: (initialQuery?: string) => void;
   onPreviewDestination: (destination: DestinationSummary) => void;
 }
 
@@ -149,7 +148,7 @@ const Continents: React.FC<{ onEnter: (id: ContinentId) => void }> = ({ onEnter 
   </section>
 );
 
-export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, onPreviewDestination }) => {
+export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onPreviewDestination }) => {
   const [ready, setReady] = useState(false);
   const finish = useCallback(() => setReady(true), []);
   useEffect(() => {
@@ -174,7 +173,6 @@ export const Homepage: React.FC<HomepageProps> = ({ onEnterGlobe, onOpenSearch, 
             <h2 className="text-[clamp(3rem,8vw,7rem)] font-bold leading-none tracking-[-0.05em] [text-shadow:0_2px_24px_#041a2b]">Where to next?</h2>
             <div className="mt-8 flex flex-wrap justify-center gap-4">
               <button onClick={() => onEnterGlobe()} className={`${BTN} bg-[#7cc4ff] text-[#062236]`}>Explore the globe</button>
-              <button onClick={() => onOpenSearch()} className={`${BTN} border border-white/40 bg-[#041a2b]/60`}>Search places</button>
             </div>
           </div>
           <motion.div initial={{ y: '60%' }} whileInView={{ y: '8%' }} transition={{ duration: 1.4, ease: EASE }} className="text-[31vw] font-bold leading-[0.8] tracking-[-0.07em] text-[#dbeefe]">wander</motion.div>

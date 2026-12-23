@@ -144,6 +144,3 @@
     scroll-behavior: auto;
   }
 }
-
-/* Location photos are switched off; delete this line to bring them back. */
-img:not([src*="flagcdn"]) { visibility: hidden; }
