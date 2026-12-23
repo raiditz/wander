@@ -63,7 +63,7 @@ const Hero: React.FC<{ ready: boolean }> = ({ ready }) => (
       ))}
     </motion.h1>
     <div className="relative z-20 flex flex-wrap items-end justify-between gap-4 [text-shadow:0_2px_20px_#041a2b]">
-      <p className="text-3xl font-bold leading-tight sm:text-4xl">Places you’ll remember.<br /><span className="text-[#7cc4ff]">Routes you’ll understand.</span></p>
+      <p className="text-3xl font-bold leading-tight sm:text-4xl">Countries you’ll remember.<br /><span className="text-[#7cc4ff]">Borders you’ll understand.</span></p>
       <p className="text-white/70">Scroll to set off</p>
     </div>
   </section>
@@ -77,7 +77,7 @@ const Word: React.FC<{ p: MotionValue<number>; i: number; n: number; children: s
 const Statement: React.FC = () => {
   const ref = useRef<HTMLParagraphElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.45'] });
-  const words = 'A good trip starts long before the airport. It starts when one place catches your eye, and you keep scrolling to see what is around the corner.'.split(' ');
+  const words = 'A good trip starts long before the airport. It starts when one country catches your eye, and you keep turning the globe to see what is next door.'.split(' ');
   return (
     <section data-globe="0.36,0,0.26" className="relative px-6 py-[30vh] sm:px-14">
       <Depth word="wonder" />
@@ -100,7 +100,7 @@ const Ribbon: React.FC = () => {
     base.set((base.get() + dir.current * (dt / 1000) * (2 + Math.abs(s) / 150)) % 50);
   });
   const x = useTransform(base, (b) => `${b > 0 ? b - 50 : b}%`);
-  const text = DESTINATIONS_INDEX.slice(0, 8).map((d) => d.name).join('  ✦  ') + '  ✦  ';
+  const text = [...new Set(DESTINATIONS_INDEX.map((d) => d.country))].slice(0, 8).join('  ✦  ') + '  ✦  ';
   return (
     <div className="overflow-hidden border-y border-white/15 py-6 text-[#7cc4ff]" aria-hidden>
       <motion.div style={{ x }} className="flex w-max whitespace-pre text-4xl font-bold sm:text-6xl"><span>{text}</span><span>{text}</span></motion.div>
@@ -109,10 +109,10 @@ const Ribbon: React.FC = () => {
 };
 
 const STOPS = [
-  ['santorini', 'Sail the blue', 'Whitewashed villages sit on the rim of a flooded volcano. Come for the evening light over the water.'],
-  ['banff', 'Climb the green', 'Pine forest, glacier-fed lakes and long mountain roads. Every bend opens another valley.'],
-  ['great-barrier-reef', 'Dive under', 'A living reef off north-east Australia, best met with a mask, a boat and a free day.'],
-  ['kyoto', 'Slow down', 'Temple gardens, quiet lanes and old wooden houses. A city made for walking.'],
+  ['santorini', 'Spin the Earth', 'Turn a realistic globe by day or night, then zoom until the states are named.'],
+  ['banff', 'Trace borders', 'Every country opens with its outline, its states and its capital.'],
+  ['great-barrier-reef', 'Read it big', 'Short facts in huge type. Tap a tab to switch from identity to land to life.'],
+  ['kyoto', 'Leave Earth', 'Keep zooming out on the globe and the whole solar system comes into view.'],
 ];
 
 const Chapters: React.FC<{ onOpen: (d: DestinationSummary) => void }> = ({ onOpen }) => (
@@ -122,12 +122,12 @@ const Chapters: React.FC<{ onOpen: (d: DestinationSummary) => void }> = ({ onOpe
       const left = i % 2 === 0;
       return (
         <section key={id} data-globe={`${left ? 0.34 : -0.34},0.02,0.37`} data-face={`${d.coords.lat},${d.coords.lng}`} className={`relative flex min-h-[130vh] items-center px-6 sm:px-14 ${left ? '' : 'justify-end'}`}>
-          <Depth word={d.name.split(' ')[0]} />
+          <Depth word={d.country} />
           <motion.div initial={{ opacity: 0, y: 90 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ amount: 0.6 }} transition={{ duration: 0.9, ease: EASE }} className="relative z-20 max-w-md [text-shadow:0_2px_20px_#041a2b]">
             <h2 className={`${SERIF} text-6xl font-bold leading-[0.95] tracking-[-0.02em] sm:text-8xl`}>{title}</h2>
-            <p className="mt-6 text-2xl font-semibold text-[#7cc4ff]">{d.name}, {d.country}</p>
+            <p className="mt-6 text-2xl font-semibold text-[#7cc4ff]">{d.country}</p>
             <p className="mt-3 text-lg text-white/80">{text}</p>
-            <button onClick={() => onOpen(d)} className={`${BTN} mt-8 bg-[#7cc4ff] text-[#062236] [text-shadow:none]`}>Open guide</button>
+            <button onClick={() => onOpen(d)} className={`${BTN} mt-8 bg-[#7cc4ff] text-[#062236] [text-shadow:none]`}>Open country</button>
           </motion.div>
         </section>
       );

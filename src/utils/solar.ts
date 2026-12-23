@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { belt, sunGlow } from './space';
 // name, radius km, AU, period days, J2000 mean longitude, texture, day, mean temp °C, gravity m/s², mass 10²⁴kg, escape km/s, known moons, main moons
 export const PLANETS = [
   ['Mercury', 2440, 0.387, 87.97, 252.25, 'mercurymap', '58.6 d', 167, 3.7, 0.33, 4.3, 0, ''],
@@ -26,7 +27,9 @@ export function buildSolar(scene: THREE.Scene) {
   const ball = (r: number, m: THREE.Material) => new THREE.Mesh(new THREE.SphereGeometry(r, 64, 64), m);
   const sun = ball(7, mat(new THREE.MeshBasicMaterial({ map: tex('sunmap') })));
   const light = new THREE.PointLight('#fff2dc', 0, 0, 0);
-  root.add(sun, light);
+  const glow = sunGlow(), rocks = belt();
+  fades.push(glow.material);
+  root.add(sun, light, glow, rocks.group);
   const planets = PLANETS.map((p, i) => {
     const ring = new THREE.BufferGeometry().setFromPoints(new THREE.EllipseCurve(0, 0, at(i).length(), at(i).length()).getPoints(256).map((v) => new THREE.Vector3(v.x, 0, v.y)));
     root.add(new THREE.LineLoop(ring, mat(new THREE.LineBasicMaterial({ color: '#4d8fd0' }))));
@@ -49,7 +52,8 @@ export function buildSolar(scene: THREE.Scene) {
     sunPos,
     planets,
     world: (i: number) => planets[i].g.position.clone().add(sunPos),
-    update(t: number, k: number, now: number) {
+    update(t: number, k: number, now: number, moved: number) {
+      rocks.update(t, moved);
       root.visible = t > 0.001;
       fades.forEach((m) => (m.opacity = t));
       light.intensity = t * 2.6;

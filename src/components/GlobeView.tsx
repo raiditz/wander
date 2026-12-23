@@ -4,7 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { geoCentroid, geoContains } from 'd3-geo';
 import { COUNTRIES, continentOf } from './Showcase';
 import { PLANETS, buildSolar, longitude, size } from '../utils/solar';
-import { SHAPES, useAdmin, useIntro } from '../utils/data';
+import { sky } from '../utils/space';
+import { SHAPES, useAdmin } from '../utils/data';
 
 const vec = (lng: number, lat: number, r = 1) => new THREE.Vector3().setFromSphericalCoords(r, THREE.MathUtils.degToRad(90 - lat), THREE.MathUtils.degToRad(lng + 90));
 const lines = (rings: [number, number][][], color: string, r: number, opacity: number) => {
@@ -46,7 +47,6 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
   const [grow, setGrow] = useState(1);
   const active = picked ?? near;
   const admin = useAdmin(active?.cca3);
-  const intro = useIntro(picked?.name.common);
 
   useEffect(() => {
     const el = host.current!;
@@ -58,22 +58,42 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     cam.position.copy(vec(...(CENTRES[focusContinent ?? ''] ?? [70, 20]), 4));
     const loader = new THREE.TextureLoader();
     const tex = (f: string, srgb = false) => { const t = loader.load(`/earth/${f}`); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t; };
-    const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 128), new THREE.MeshPhongMaterial({ map: tex('earth_atmos_2048.jpg', true), normalMap: tex('earth_normal_2048.jpg'), specularMap: tex('earth_specular_2048.jpg'), shininess: 18 }));
+    const sunDir = new THREE.Vector3();
+    const earth = new THREE.Mesh(new THREE.SphereGeometry(1, 160, 160), new THREE.ShaderMaterial({
+      uniforms: { day: { value: tex('earth_day_4096.jpg', true) }, night: { value: tex('earth_night_4096.jpg', true) }, sun: { value: sunDir } },
+      vertexShader: 'varying vec2 u; varying vec3 n; varying vec3 e; void main(){ u=uv; n=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.); e=normalize(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }',
+      fragmentShader: 'uniform sampler2D day; uniform sampler2D night; uniform vec3 sun; varying vec2 u; varying vec3 n; varying vec3 e; void main(){ float l=dot(n,sun); vec3 d=texture2D(day,u).rgb; vec3 c=mix(d*0.22+texture2D(night,u).rgb*1.4, d*(0.35+max(l,0.)*1.1), smoothstep(-0.15,0.25,l)); float rim=pow(1.-max(dot(n,e),0.),3.); c+=vec3(0.15,0.4,0.9)*rim*(0.25+max(l,0.)); gl_FragColor=vec4(c,1.); #include <colorspace_fragment>\n }'.replace(' #include', '\n#include'),
+    }));
     const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.008, 96, 96), new THREE.MeshLambertMaterial({ map: tex('earth_clouds_1024.png', true), transparent: true, depthWrite: false }));
     const borders = lines(SHAPES.flatMap((f) => (f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.flat())), '#dbeefe', 1.002, 0.35);
-    const stars = new THREE.Points(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 1800 }, () => new THREE.Vector3().randomDirection().multiplyScalar(2500))), new THREE.PointsMaterial({ color: '#cfe6ff', size: 1.4, sizeAttenuation: false }));
+    const stars = sky();
     const sun = new THREE.DirectionalLight('#fff6ea', 2.2);
     scene.add(earth, clouds, borders, stars, sun, new THREE.AmbientLight('#9cc4ff', 0.8));
     const controls = new OrbitControls(cam, renderer.domElement);
-    Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: 1.25, maxDistance: 800, zoomSpeed: 0.7 });
+    Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: 1.15, maxDistance: 800, zoomSpeed: 0.7 });
     const solar = buildSolar(scene);
+    sunDir.copy(solar.sunPos).normalize();
+    const last = new THREE.Vector3().copy(cam.position);
     let sel: number | null = null, k = 1, fly = 0;
     const dist = () => cam.position.distanceTo(controls.target);
 
+    const names = document.createElement('div');
+    names.className = 'pointer-events-none absolute inset-0 overflow-hidden';
+    el.appendChild(names);
+    let tags: { d: HTMLSpanElement; p: THREE.Vector3 }[] = [];
     let states: THREE.LineSegments | null = null, data: any = null, goal: THREE.Vector3 | null = null;
     const clear = () => { if (states) { scene.remove(states); states.geometry.dispose(); states = null; } };
     api.current = {
-      show: (d) => { clear(); data = d; if (d) { states = lines(d.states.flatMap((s: any) => s.r), '#ffd98a', 1.003, 0.9); scene.add(states); } },
+      show: (d) => { clear(); data = d; names.textContent = ''; tags = []; if (d) {
+        tags = d.states.filter((st: any) => st.n && st.r.length).map((st: any) => {
+          const ring: [number, number][] = st.r.reduce((x: any, y: any) => (y.length > x.length ? y : x));
+          const mid = ring.reduce((m, c) => m.add(vec(c[0], c[1])), new THREE.Vector3()).normalize().multiplyScalar(1.004);
+          const span = document.createElement('span');
+          span.textContent = st.n;
+          span.style.cssText = 'position:absolute;left:0;top:0;display:none;white-space:nowrap;font:600 12px system-ui;color:#fff;text-shadow:0 0 4px #000,0 0 2px #000';
+          names.appendChild(span);
+          return { d: span, p: mid, size: ring.length };
+        }).sort((x: any, y: any) => y.size - x.size); states = lines(d.states.flatMap((s: any) => s.r), '#ffd98a', 1.003, 0.9); scene.add(states); } },
       zoom: (f) => { fly = THREE.MathUtils.clamp(dist() * f, controls.minDistance, 800); },
       select: (i) => { sel = i; setPlanet(i); setPicked(null); goal = null; fly = i === null ? 320 : solar.planets[i].r * k * (PLANETS[i][12] ? 13 : 5); controls.minDistance = i === null ? 1.25 : solar.planets[i].r * k * 1.8; },
       grow: (v) => { k = v; if (sel !== null) api.current!.select(sel); },
@@ -90,7 +110,9 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       const b = renderer.domElement.getBoundingClientRect();
       if (dist() > 25) {
         const hits = PLANETS.map((_, i) => { const v = solar.world(i).project(cam); return [i, Math.hypot(((v.x + 1) / 2) * b.width + b.left - e.clientX, ((1 - v.y) / 2) * b.height + b.top - e.clientY), v.z]; }).filter((h) => h[1] < 34 && h[2] < 1).sort((x, y) => x[1] - y[1]);
-        if (hits[0]) api.current!.select(hits[0][0]);
+        if (!hits[0]) api.current!.select(null);
+        else if (hits[0][0] === 2) api.current!.home();
+        else api.current!.select(hits[0][0]);
         return;
       }
       ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), cam);
@@ -116,7 +138,9 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       const d = dist();
       const t = THREE.MathUtils.smoothstep(d, 5, 70) || 0;
       const solarT = sel !== null ? 1 : t;
-      solar.update(solarT, k, performance.now());
+      solar.update(solarT, k, performance.now(), cam.position.distanceTo(last));
+      last.copy(cam.position);
+      stars.position.copy(cam.position);
       earth.scale.setScalar(THREE.MathUtils.lerp(1, k, solarT));
       clouds.scale.copy(earth.scale);
       borders.visible = solarT < 0.2;
@@ -126,7 +150,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       clouds.rotation.y += 0.00012;
       (clouds.material as THREE.MeshLambertMaterial).opacity = THREE.MathUtils.clamp(d - 1.8, 0, 0.8);
       sun.intensity = 2.2 * (1 - solarT);
-      sun.position.copy(cam.position).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.7);
+      sun.position.copy(sunDir);
       if (++n % 20 === 0) {
         const u = cam.position.clone().normalize();
         const p: [number, number] = [THREE.MathUtils.radToDeg(Math.atan2(-u.z, u.x)), THREE.MathUtils.radToDeg(Math.asin(u.y))];
@@ -134,6 +158,17 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
         setNear(sel === null && d < 2 ? lookup(SHAPES.find((s) => geoContains(s, p))) ?? null : null);
       }
       renderer.render(scene, cam);
+      if (n % 4 === 0) {
+        const used: number[][] = [];
+        tags.forEach((o) => {
+          const q = o.p.clone().project(cam);
+          const x = ((q.x + 1) / 2) * el.clientWidth, y = ((1 - q.y) / 2) * el.clientHeight, w = o.d.textContent!.length * 7;
+          const ok = d < 2.6 && solarT < 0.1 && o.p.dot(cam.position) > 1.1 && !used.some((z) => Math.abs(z[0] - x) < (z[2] + w) / 2 && Math.abs(z[1] - y) < 15);
+          if (ok) used.push([x, y, w]);
+          o.d.style.display = ok ? 'block' : 'none';
+          o.d.style.transform = `translate(${x - w / 2}px, ${y - 7}px)`;
+        });
+      }
       labels.current.forEach((l, i) => {
         if (!l) return;
         const q = solar.world(i).project(cam);
@@ -147,7 +182,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       if (front) { v.project(cam); pin.style.transform = `translate(${((v.x + 1) / 2) * el.clientWidth}px, ${((1 - v.y) / 2) * el.clientHeight}px)`; pin.lastElementChild!.textContent = cap.n; }
     };
     tick();
-    return () => { cancelAnimationFrame(frame); removeEventListener('resize', resize); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); };
+    return () => { cancelAnimationFrame(frame); removeEventListener('resize', resize); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); names.remove(); };
   }, [focusContinent]);
   useEffect(() => api.current?.show(admin), [admin]);
 
@@ -161,15 +196,11 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       {far && (
         <div className="absolute inset-x-0 bottom-20 flex flex-col items-center gap-3 px-4">
           <label className="flex items-center gap-3 rounded-full bg-black/60 px-5 py-2 text-sm">Planet size <input type="range" min="0.3" max="3.5" step="0.1" value={grow} onChange={(e) => { setGrow(+e.target.value); api.current?.grow(+e.target.value); }} /> {grow.toFixed(1)}×</label>
-          <div className="flex max-w-full gap-2 overflow-x-auto">
-            {PLANETS.map((q, i) => <button key={q[0]} aria-pressed={planet === i} onClick={() => api.current?.select(i)} className={`rounded-full border border-white/25 px-4 py-1.5 text-sm ${planet === i ? 'bg-white text-black' : 'bg-black/50'}`}>{q[0]}</button>)}
-            <button onClick={() => api.current?.select(null)} className="whitespace-nowrap rounded-full border border-white/25 bg-black/50 px-4 py-1.5 text-sm">Whole system</button>
-            <button onClick={() => api.current?.home()} className="whitespace-nowrap rounded-full bg-[#7cc4ff] px-4 py-1.5 text-sm font-semibold text-black">Back to Earth</button>
-          </div>
+          <p className="text-xs text-white/60">Click a planet to visit it. Click empty space to pull back. Click Earth to go home.</p>
         </div>
       )}
       {planet !== null && <Hud i={planet} />}
-      <p className="pointer-events-none absolute left-6 top-24 text-sm text-white/70">{far ? 'Orbit distances compressed, sizes adjustable. Textures: Planet Pixel Emporium' : active ? `${active.name.common}: states and capital` : 'Drag to turn, click a country, zoom out for a surprise'}</p>
+      <p className="pointer-events-none absolute left-6 top-24 text-sm text-white/70">{far ? 'Orbit distances compressed, sizes adjustable. Planet textures: Planet Pixel Emporium' : active ? `${active.name.common}: states and capital` : 'Drag to turn, click a country, zoom out for a surprise'}</p>
       <div className="absolute bottom-6 left-6 flex gap-2">{[['+', 0.75], ['−', 1.33]].map(([s, k]) => <button key={s} aria-label={s === '+' ? 'Zoom in' : 'Zoom out'} onClick={() => api.current?.zoom(k as number)} className="h-11 w-11 rounded-full border border-white/30 bg-black/40 text-xl">{s}</button>)}</div>
       {picked && (
         <aside key={picked.cca3} className="absolute inset-x-3 bottom-20 max-h-[55vh] animate-[in_.6s_ease] overflow-y-auto rounded-3xl border border-white/15 bg-[#041a2b]/80 backdrop-blur-xl sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-24 sm:max-h-none sm:w-96">
@@ -178,7 +209,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
           <div className="p-6">
             <h2 className="font-serif text-5xl leading-none">{picked.name.common}</h2>
             <p className="mt-3 text-[#7cc4ff]">{picked.subregion} · Capital {picked.capital?.[0] ?? 'none listed'}</p>
-            <p className="mt-4 line-clamp-6 text-white/80">{intro}</p>
+            
             <button onClick={() => onOpenRegionMap({ kind: 'country', countryId: picked.ccn3, countryName: picked.name.common, continentId: continentOf(picked) })} className="mt-6 w-full rounded-full bg-[#7cc4ff] py-3 font-semibold text-[#041a2b]">Open country</button>
             <button onClick={() => setPicked(null)} className="mt-2 w-full py-2 text-white/60">Close</button>
           </div>

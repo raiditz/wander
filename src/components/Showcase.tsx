@@ -1,4 +1,5 @@
-import { SHAPES, useAdmin, useIntro } from '../utils/data';
+import { useState } from 'react';
+import { SHAPES, useAdmin } from '../utils/data';
 import { geoMercator, geoPath, geoCentroid } from 'd3-geo';
 import all from 'world-countries';
 import { wipe } from '../utils/wipe';
@@ -50,38 +51,44 @@ export function ContinentShow({ id, onPick, onBack }: { id: string; onPick: (c: 
 export function CountryShow({ id, name, onBack }: { id?: string; name: string; onBack: () => void }) {
   const c = COUNTRIES.find((x) => x.ccn3 === id || x.name.common === name) ?? { name: { common: name }, cca2: 'un', region: 'Europe' };
   const title: string = c.name.common;
-  const style = (Number(c.ccn3) || 0) % 3;
-  const text = useIntro(title);
+  const [tab, setTab] = useState('Identity');
   const admin = useAdmin(c.cca3);
   const shape = SHAPES.find((f) => f.id === c.ccn3);
   const proj = geoMercator();
-  if (shape) {
-    const polys = shape.geometry.type === 'Polygon' ? [shape.geometry.coordinates] : shape.geometry.coordinates;
-    const main = polys.reduce((a: any, b: any) => (b[0].length > a[0].length ? b : a));
-    proj.rotate([-geoCentroid({ type: 'Polygon', coordinates: main })[0], 0]).fitExtent([[40, 40], [760, 560]], { type: 'MultiPoint', coordinates: main[0] });
-  }
+  if (shape) proj.rotate([-geoCentroid(shape)[0], 0]).fitExtent([[40, 40], [760, 560]], shape);
   const path = geoPath(proj);
   const cap = admin?.capital && proj(admin.capital.at);
-  const facts = [['Capital', admin?.capital?.n ?? c.capital?.[0]], ['Region', c.subregion], ['Languages', Object.values(c.languages ?? {}).join(', ')], ['Currency', Object.values<any>(c.currencies ?? {}).map((m) => m.name).join(', ')], ['Area', c.area && `${c.area.toLocaleString()} km²`]].filter((f) => f[1]);
-  const skin = ['bg-[#041a2b] text-white', 'bg-[#eef5fb] text-[#06213a]', 'bg-[#0a3d6e] text-white font-mono'][style];
-  const head = ['serif italic text-center', 'font-black uppercase tracking-[-0.06em]', 'uppercase tracking-[0.04em] border-y border-current py-6'][style];
-  const grid = ['mx-auto max-w-3xl', 'grid gap-4 sm:grid-cols-2', 'mx-auto max-w-5xl'][style];
-  const row = ['a rise border-b border-current/20 py-10 text-center', 'a skew rounded-3xl bg-[#06213a] p-8 text-white', 'a side grid grid-cols-[9rem_1fr] border-b border-current/30 py-6'][style];
+  const list = (v: any) => Object.values<any>(v ?? {});
+  const points: Record<string, [string, unknown][]> = {
+    Identity: [['Capital', admin?.capital?.n ?? c.capital?.[0]], ['Its people', c.demonyms?.eng?.m], ['Region', c.subregion], ['Web address', c.tld?.[0]]],
+    Land: [['Square kilometres', c.area?.toLocaleString()], ['Coast', c.landlocked ? 'Landlocked' : 'Meets the sea'], ['Land neighbours', c.borders?.length || 'None'], ['States and regions', admin?.states.length]],
+    Life: [['Speaks', list(c.languages).slice(0, 4).join(' · ')], ['Pays in', list(c.currencies).map((m) => m.name).join(' · ')], ['Dial', c.idd?.root && `${c.idd.root}${c.idd.suffixes?.length === 1 ? c.idd.suffixes[0] : ''}`], ['UN member', c.unMember ? 'Yes' : 'No']],
+  };
+  const faces = ["[font-family:'Bebas_Neue',Impact,sans-serif] uppercase", 'serif italic', "[font-family:'Space_Grotesk',sans-serif] font-bold tracking-[-0.05em]"];
   return (
-    <Page skin={skin} onBack={() => wipe('split', onBack)}>
-      <header className={`relative flex h-screen overflow-hidden p-6 sm:p-16 ${['items-center justify-center', 'items-end', 'items-center'][style]}`}>
-        <img src={`https://flagcdn.com/w1280/${c.cca2.toLowerCase()}.png`} alt="" className={`depth absolute object-cover ${['inset-0 h-full w-full opacity-20', 'right-0 top-0 h-2/3 w-2/3 opacity-90', 'inset-0 h-full w-full opacity-15 grayscale'][style]}`} />
-        <h1 className={`relative w-full break-words text-[clamp(3rem,11vw,11rem)] leading-[0.95] ${head}`}>{title}</h1>
+    <Page onBack={() => wipe('split', onBack)}>
+      <style>{"@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@700&display=swap');"}</style>
+      <header className="relative flex h-screen items-end overflow-hidden p-6 sm:p-16">
+        <Flag code={c.cca2} />
+        <h1 className={`relative w-full break-words pb-16 text-[clamp(4rem,17vw,17rem)] leading-[0.85] ${faces[0]}`}>{title}</h1>
       </header>
-      <p className={`a ${['blur', 'curtain', 'rise'][style]} mx-auto max-w-4xl px-6 py-28 text-3xl leading-snug sm:text-5xl ${style === 0 ? 'serif text-center' : ''}`}>{text}</p>
-      <section className={`${grid} px-6`}>{facts.map(([k, v]) => <div key={k} className={row}><span className="block opacity-60">{k}</span><span className={`text-3xl ${style === 0 ? 'serif sm:text-5xl' : 'font-bold'}`}>{v}</span></div>)}</section>
-      <section className="mx-auto max-w-5xl px-6 py-28">
-        <h2 className={`mb-6 text-5xl ${head}`}>States and capital</h2>
-        <svg viewBox="0 0 800 600" className="a zoom w-full overflow-hidden rounded-3xl bg-[#06213a]">
-          {shape && <path d={path(shape) ?? ''} fill="#14609c" stroke="#dbeefe" />}
-          {admin?.states.map((st, i) => <path key={i} d={path({ type: 'MultiLineString', coordinates: st.r }) ?? ''} fill="none" stroke="#ffd98a" strokeWidth="0.8" className="hover:stroke-white hover:[stroke-width:3]" pointerEvents="all"><title>{st.n}</title></path>)}
-          {cap && <g fill="#fff"><circle cx={cap[0]} cy={cap[1]} r="7" fill="#ffd98a" stroke="#06213a" strokeWidth="2" /><text x={cap[0] + 12} y={cap[1] + 5} fontSize="18" fontWeight="700">{admin!.capital!.n}</text></g>}
-        </svg>
+      <nav className="sticky top-16 z-10 flex justify-center gap-3 bg-[#041a2b]/90 py-4">
+        {Object.keys(points).map((t) => <button key={t} aria-pressed={t === tab} onClick={() => setTab(t)} className={`rounded-full border border-white/30 px-6 py-2 transition ${t === tab ? 'bg-white text-[#041a2b]' : ''}`}>{t}</button>)}
+      </nav>
+      <section key={tab} className="min-h-screen">
+        {points[tab].filter((p) => p[1]).map(([k, v], i) => (
+          <div key={k} className={`flex min-h-[60vh] flex-col justify-center overflow-hidden border-b border-white/10 px-6 sm:px-16 ${i % 2 ? 'items-end bg-[#0a3d6e] text-right' : 'items-start'}`}>
+            <p className="a rise text-xl text-[#7cc4ff]">{k}</p>
+            <p className={`a ${['side', 'blur', 'skew', 'zoom'][i % 4]} mt-3 max-w-full break-words text-[clamp(3rem,11vw,11rem)] leading-[0.95] ${faces[i % 3]}`}>{String(v)}</p>
+          </div>
+        ))}
+        {tab === 'Land' && (
+          <svg viewBox="0 0 800 600" className="a zoom mx-auto my-24 w-full max-w-5xl rounded-3xl bg-[#06213a]">
+            {shape && <path d={path(shape) ?? ''} fill="#14609c" stroke="#dbeefe" />}
+            {admin?.states.map((st, i) => <path key={i} d={path({ type: 'MultiLineString', coordinates: st.r }) ?? ''} fill="none" stroke="#ffd98a" strokeWidth="0.8"><title>{st.n}</title></path>)}
+            {cap && <g><circle cx={cap[0]} cy={cap[1]} r="7" fill="#ffd98a" /><text x={cap[0] + 12} y={cap[1] + 5} fontSize="18" fontWeight="700" fill="#fff">{admin!.capital!.n}</text></g>}
+          </svg>
+        )}
       </section>
     </Page>
   );
