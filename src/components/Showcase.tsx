@@ -1,6 +1,4 @@
-import { useState } from 'react';
-import { SHAPES, useAdmin } from '../utils/data';
-import { geoMercator, geoPath, geoCentroid } from 'd3-geo';
+import { CountryPage } from './CountryPage';
 import all from 'world-countries';
 import { wipe } from '../utils/wipe';
 
@@ -49,47 +47,10 @@ export function ContinentShow({ id, onPick, onBack }: { id: string; onPick: (c: 
 }
 
 export function CountryShow({ id, name, onBack }: { id?: string; name: string; onBack: () => void }) {
-  const c = COUNTRIES.find((x) => x.ccn3 === id || x.name.common === name) ?? { name: { common: name }, cca2: 'un', region: 'Europe' };
-  const title: string = c.name.common;
-  const [tab, setTab] = useState('Identity');
-  const admin = useAdmin(c.cca3);
-  const shape = SHAPES.find((f) => f.id === c.ccn3);
-  const proj = geoMercator();
-  if (shape) proj.rotate([-geoCentroid(shape)[0], 0]).fitExtent([[40, 40], [760, 560]], shape);
-  const path = geoPath(proj);
-  const cap = admin?.capital && proj(admin.capital.at);
-  const list = (v: any) => Object.values<any>(v ?? {});
-  const points: Record<string, [string, unknown][]> = {
-    Identity: [['Capital', admin?.capital?.n ?? c.capital?.[0]], ['Its people', c.demonyms?.eng?.m], ['Region', c.subregion], ['Web address', c.tld?.[0]]],
-    Land: [['Square kilometres', c.area?.toLocaleString()], ['Coast', c.landlocked ? 'Landlocked' : 'Meets the sea'], ['Land neighbours', c.borders?.length || 'None'], ['States and regions', admin?.states.length]],
-    Life: [['Speaks', list(c.languages).slice(0, 4).join(' · ')], ['Pays in', list(c.currencies).map((m) => m.name).join(' · ')], ['Dial', c.idd?.root && `${c.idd.root}${c.idd.suffixes?.length === 1 ? c.idd.suffixes[0] : ''}`], ['UN member', c.unMember ? 'Yes' : 'No']],
-  };
-  const faces = ["[font-family:'Bebas_Neue',Impact,sans-serif] uppercase", 'serif italic', "[font-family:'Space_Grotesk',sans-serif] font-bold tracking-[-0.05em]"];
+  const c = COUNTRIES.find((x) => x.ccn3 === id || x.name.common === name) ?? { name: { common: name }, cca2: 'un', cca3: 'UNK', region: 'Europe' };
   return (
     <Page onBack={() => wipe('split', onBack)}>
-      <style>{"@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@700&display=swap');"}</style>
-      <header className="relative flex h-screen items-end overflow-hidden p-6 sm:p-16">
-        <Flag code={c.cca2} />
-        <h1 className={`relative w-full break-words pb-16 text-[clamp(4rem,17vw,17rem)] leading-[0.85] ${faces[0]}`}>{title}</h1>
-      </header>
-      <nav className="sticky top-16 z-10 flex justify-center gap-3 bg-[#041a2b]/90 py-4">
-        {Object.keys(points).map((t) => <button key={t} aria-pressed={t === tab} onClick={() => setTab(t)} className={`rounded-full border border-white/30 px-6 py-2 transition ${t === tab ? 'bg-white text-[#041a2b]' : ''}`}>{t}</button>)}
-      </nav>
-      <section key={tab} className="min-h-screen">
-        {points[tab].filter((p) => p[1]).map(([k, v], i) => (
-          <div key={k} className={`flex min-h-[60vh] flex-col justify-center overflow-hidden border-b border-white/10 px-6 sm:px-16 ${i % 2 ? 'items-end bg-[#0a3d6e] text-right' : 'items-start'}`}>
-            <p className="a rise text-xl text-[#7cc4ff]">{k}</p>
-            <p className={`a ${['side', 'blur', 'skew', 'zoom'][i % 4]} mt-3 max-w-full break-words text-[clamp(3rem,11vw,11rem)] leading-[0.95] ${faces[i % 3]}`}>{String(v)}</p>
-          </div>
-        ))}
-        {tab === 'Land' && (
-          <svg viewBox="0 0 800 600" className="a zoom mx-auto my-24 w-full max-w-5xl rounded-3xl bg-[#06213a]">
-            {shape && <path d={path(shape) ?? ''} fill="#14609c" stroke="#dbeefe" />}
-            {admin?.states.map((st, i) => <path key={i} d={path({ type: 'MultiLineString', coordinates: st.r }) ?? ''} fill="none" stroke="#ffd98a" strokeWidth="0.8"><title>{st.n}</title></path>)}
-            {cap && <g><circle cx={cap[0]} cy={cap[1]} r="7" fill="#ffd98a" /><text x={cap[0] + 12} y={cap[1] + 5} fontSize="18" fontWeight="700" fill="#fff">{admin!.capital!.n}</text></g>}
-          </svg>
-        )}
-      </section>
+      <CountryPage key={c.cca3} c={c} />
     </Page>
   );
 }
