@@ -3,3 +3,6 @@ dist/
 .DS_Store
 *.local
 *.tsbuildinfo
+
+# committed on purpose: the site is built from the uploaded files
+!.env.local

@@ -35,10 +35,5 @@ Destination photos are loaded from Wikimedia Commons as before.
 
 ## Google Maps zoom (globe page)
 
-Set `VITE_GOOGLE_MAPS_API_KEY`:
-
-- Local: put it in `.env.local`, then run `npm run dev`.
-- Cloudflare Pages: Settings → Variables and Secrets → add it, then redeploy (it is read at build time).
-
-Zoom the globe in close and a satellite map with labels takes over; zoom out or press "Back to globe" to return.
+Put your key after `VITE_GOOGLE_MAPS_API_KEY=` in `.env.local`. Zoom in close and Google's 3D globe fades in over ours; zoom out to return.
 A Maps Demo Key is for prototyping only and is limited to 100 requests a day per API.
