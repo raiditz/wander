@@ -7,6 +7,7 @@ import { PLANETS, buildSolar, longitude, size } from '../utils/solar';
 import { deepStars, sky } from '../utils/space';
 import { realEarth } from '../globe/realEarth';
 import { SHAPES, useAdmin } from '../utils/data';
+import { loadMaps, mapCentre, openMap } from '../globe/googleMap';
 
 const vec = (lng: number, lat: number, r = 1) => new THREE.Vector3().setFromSphericalCoords(r, THREE.MathUtils.degToRad(90 - lat), THREE.MathUtils.degToRad(lng + 90));
 const lines = (rings: [number, number][][], color: string, r: number, opacity: number) => {
@@ -15,6 +16,8 @@ const lines = (rings: [number, number][][], color: string, r: number, opacity: n
   return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(p), new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
 };
 const CENTRES: Record<string, [number, number]> = { africa: [20, 3], asia: [90, 35], europe: [15, 52], 'north-america': [-100, 45], 'south-america': [-60, -18], oceania: [140, -25], antarctica: [0, -85] };
+// camera distance (globe radius = 1) at which the Google map takes over
+const HANDOFF = 1.3;
 const lookup = (f: any) => COUNTRIES.find((c) => c.ccn3 === f?.id || c.name.common === f?.properties.name);
 
 const Hud = ({ i }: { i: number }) => {
@@ -46,6 +49,10 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
   const [planet, setPlanet] = useState<number | null>(null);
   const [far, setFar] = useState(false);
   const [grow, setGrow] = useState(1);
+  const mapBox = useRef<HTMLDivElement>(null);
+  const [mapOn, setMapOn] = useState(false);
+  const [mapError, setMapError] = useState('');
+  const leaveMap = useRef(() => {});
   const active = picked ?? near;
   const admin = useAdmin(active?.cca3);
 
@@ -72,6 +79,30 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     let sel: number | null = null, k = 1, fly = 0;
     let face: THREE.Vector3 | null = null;
     const dist = () => cam.position.distanceTo(controls.target);
+
+    // 'globe' -> 'opening' -> 'map'; 'blocked' waits for a zoom-out before retrying
+    let mode: 'globe' | 'opening' | 'map' | 'blocked' = 'globe', alive = true;
+    const enterMap = () => {
+      mode = 'opening';
+      const u = cam.position.clone().normalize();
+      const lat = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.asin(u.y)), -80, 80);
+      const lng = THREE.MathUtils.radToDeg(Math.atan2(-u.z, u.x));
+      // match the map's scale to what the globe currently shows
+      const metres = 2 * (dist() - 1) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * 6371000;
+      const zoom = THREE.MathUtils.clamp(Math.round(Math.log2((156543 * Math.cos(THREE.MathUtils.degToRad(lat)) * el.clientHeight) / metres)), 4, 9);
+      const fail = (m: string) => { if (!alive) return; mode = 'blocked'; setMapOn(false); setMapError(m); };
+      openMap(mapBox.current!, lat, lng, zoom, () => leaveMap.current(), fail).then(() => {
+        if (!alive || mode !== 'opening') return;
+        mode = 'map'; goal = null; fly = 0; setPicked(null); setMapError(''); setMapOn(true);
+      }).catch((e: Error) => fail(e.message));
+    };
+    leaveMap.current = () => {
+      if (mode !== 'map') return;
+      const c = mapCentre();
+      if (c) cam.position.copy(vec(c.lng, c.lat, 1.6));
+      goal = null; fly = 0; mode = 'globe';
+      setMapOn(false);
+    };
 
     const names = document.createElement('div');
     names.className = 'pointer-events-none absolute inset-0 overflow-hidden';
@@ -146,6 +177,11 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     let frame = 0, n = 0;
     const tick = () => {
       frame = requestAnimationFrame(tick);
+      if (mode === 'map') return; // the globe is hidden, so save the GPU
+      const near3d = sel === null ? dist() : Infinity;
+      if (near3d < 2) loadMaps().catch(() => {});
+      if (mode === 'globe' && near3d < HANDOFF) enterMap();
+      else if (mode === 'blocked' && near3d > 1.5) { mode = 'globe'; setMapError(''); }
       if (goal) { const len = THREE.MathUtils.lerp(cam.position.length(), goal.length(), 0.06); cam.position.lerp(goal, 0.06).setLength(len); if (cam.position.distanceTo(goal) < 0.005) goal = null; }
       const want = sel !== null ? solar.world(sel) : solar.sunPos.clone().multiplyScalar(THREE.MathUtils.smoothstep(dist(), 40, 300));
       const shift = want.sub(controls.target).multiplyScalar(0.07);
@@ -203,7 +239,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       if (front) { v.project(cam); pin.style.transform = `translate(${((v.x + 1) / 2) * el.clientWidth}px, ${((1 - v.y) / 2) * el.clientHeight}px)`; pin.lastElementChild!.textContent = cap.n; }
     };
     tick();
-    return () => { cancelAnimationFrame(frame); removeEventListener('resize', resize); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); names.remove(); tip.remove(); };
+    return () => { alive = false; cancelAnimationFrame(frame); removeEventListener('resize', resize); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); names.remove(); tip.remove(); };
   }, [focusContinent]);
   useEffect(() => api.current?.show(admin), [admin]);
 
@@ -223,6 +259,9 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       {planet !== null && <Hud i={planet} />}
       <p className="pointer-events-none absolute left-6 top-24 text-sm text-white/70">{far ? 'Orbit distances compressed, sizes adjustable. Planet textures: Planet Pixel Emporium' : active ? `${active.name.common}: states and capital` : 'Drag to turn, click a country, zoom out for a surprise'}</p>
       <div className="absolute bottom-6 left-6 flex gap-2">{[['+', 0.75], ['−', 1.33]].map(([s, k]) => <button key={s} aria-label={s === '+' ? 'Zoom in' : 'Zoom out'} onClick={() => api.current?.zoom(k as number)} className="h-11 w-11 rounded-full border border-white/30 bg-black/40 text-xl">{s}</button>)}</div>
+      <div ref={mapBox} className={`absolute inset-0 text-black transition-[opacity,visibility] duration-700 ${mapOn ? 'visible opacity-100' : 'invisible opacity-0'}`} />
+      {mapOn && <button onClick={() => leaveMap.current()} className="absolute left-4 top-24 rounded-full border border-white/30 bg-black/70 px-5 py-2 text-sm font-semibold backdrop-blur">Back to globe</button>}
+      {mapError && <p role="status" className="absolute inset-x-4 bottom-24 mx-auto w-fit rounded-2xl bg-black/80 px-4 py-2 text-center text-sm">{mapError}</p>}
       {picked && (
         <aside key={picked.cca3} className="absolute inset-x-3 bottom-20 max-h-[55vh] animate-[in_.6s_ease] overflow-y-auto rounded-3xl border border-white/15 bg-[#041a2b]/80 backdrop-blur-xl sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-24 sm:max-h-none sm:w-96">
           <style>{'@keyframes in{from{opacity:0;transform:translateX(40px)}}'}</style>
