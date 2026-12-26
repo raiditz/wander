@@ -23,6 +23,8 @@ const loadScript = () => {
   }));
 };
 
+export const warmMaps = () => loadScript().then(() => g.google.maps.importLibrary('maps3d'));
+
 export async function loadEarth(parent: HTMLElement, onError: (m: string) => void) {
   onFail = onError;
   await loadScript();

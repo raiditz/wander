@@ -7,7 +7,7 @@ import { PLANETS, buildSolar, longitude, size } from '../utils/solar';
 import { deepStars, sky } from '../utils/space';
 import { realEarth } from '../globe/realEarth';
 import { SHAPES, useAdmin } from '../utils/data';
-import { earthSteady, loadEarth } from '../globe/googleMap';
+import { earthSteady, loadEarth, warmMaps } from '../globe/googleMap';
 
 const vec = (lng: number, lat: number, r = 1) => new THREE.Vector3().setFromSphericalCoords(r, THREE.MathUtils.degToRad(90 - lat), THREE.MathUtils.degToRad(lng + 90));
 const lines = (rings: [number, number][][], color: string, r: number, opacity: number) => {
@@ -17,7 +17,13 @@ const lines = (rings: [number, number][][], color: string, r: number, opacity: n
 };
 const CENTRES: Record<string, [number, number]> = { africa: [20, 3], asia: [90, 35], europe: [15, 52], 'north-america': [-100, 45], 'south-america': [-60, -18], oceania: [140, -25], antarctica: [0, -85] };
 // camera distances (globe radius = 1): prepare Google's globe, swap to it, swap back
-const PREPARE = 2.2, HANDOFF = 1.45, RETURN = 1.52, EARTH_M = 6371000;
+const PREPARE = 3.5, HANDOFF = 1.45, RETURN = 1.52, EARTH_M = 6371000;
+const wrap = (x: number) => ((((x + 180) % 360) + 360) % 360) - 180;
+// point-in-ring that ignores winding order and copes with the date line
+const inside = (ring: [number, number][], lng: number, lat: number) => ring.reduce((hit, [x1, y1], i) => {
+  const [x2, y2] = ring[(i || ring.length) - 1], a = wrap(x1 - lng), b = wrap(x2 - lng);
+  return (y1 > lat) !== (y2 > lat) && a + ((lat - y1) / (y2 - y1)) * (b - a) > 0 ? !hit : hit;
+}, false);
 const lookup = (f: any) => COUNTRIES.find((c) => c.ccn3 === f?.id || c.name.common === f?.properties.name);
 
 const Hud = ({ i }: { i: number }) => {
@@ -110,10 +116,19 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     const flyMap = (range: number, ms: number) => g3.flyCameraTo({ endCamera: { center: g3.center, range, tilt: 0, heading: 0 }, durationMillis: ms });
     goGlobe.current = () => { if (mode === 'map') { homing = true; flyMap((RETURN - 1) * EARTH_M * 1.1, 2500); } };
 
+    warmMaps().catch(() => {}); // script and 3D library only: no map load is used yet
+    let pending: { lat: number; lng: number; span: number } | null = null;
+    const openState = (o: Tag) => {
+      const u = o.p.clone().normalize();
+      pending = { lat: THREE.MathUtils.radToDeg(Math.asin(u.y)), lng: THREE.MathUtils.radToDeg(Math.atan2(-u.z, u.x)), span: o.span };
+      if (!asked) prepare();
+      goal = u.setLength(1.38); fly = 0; face = null;
+    };
     const names = document.createElement('div');
     names.className = 'pointer-events-none absolute inset-0 overflow-hidden';
     el.appendChild(names);
-    let tags: { d: HTMLSpanElement; p: THREE.Vector3 }[] = [];
+    type Tag = { d: HTMLSpanElement; p: THREE.Vector3; rings: [number, number][][]; span: number; size: number; w: number; x: number; y: number; on: boolean };
+    let tags: Tag[] = [];
     let states: THREE.LineSegments | null = null, data: any = null, goal: THREE.Vector3 | null = null;
     const clear = () => { if (states) { scene.remove(states); states.geometry.dispose(); states = null; } };
     api.current = {
@@ -123,9 +138,9 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
           const mid = ring.reduce((m, c) => m.add(vec(c[0], c[1])), new THREE.Vector3()).normalize().multiplyScalar(1.004);
           const span = document.createElement('span');
           span.textContent = st.n;
-          span.style.cssText = 'position:absolute;left:0;top:0;display:none;white-space:nowrap;font:600 12px system-ui;color:#fff;text-shadow:0 0 4px #000,0 0 2px #000';
+          span.style.cssText = 'position:absolute;left:0;top:0;opacity:0;transition:opacity .25s;will-change:transform;white-space:nowrap;font:600 12px system-ui;color:#fff;text-shadow:0 0 4px #000,0 0 2px #000';
           names.appendChild(span);
-          return { d: span, p: mid, size: ring.length };
+          return { d: span, p: mid, rings: st.r, span: Math.max(...ring.map((c) => vec(c[0], c[1]).angleTo(mid))), size: ring.length, w: st.n.length * 7, x: 0, y: 0, on: false };
         }).sort((x: any, y: any) => y.size - x.size); states = lines(d.states.flatMap((s: any) => s.r), '#ffd98a', 1.003, 0.9); scene.add(states); } },
       zoom: (f) => { if (mode === 'map') { flyMap(g3.range * (f < 1 ? 0.5 : 2), 500); return; } fly = THREE.MathUtils.clamp(dist() * f, controls.minDistance, 800); },
       select: (i) => { face = i === null ? null : solar.sunPos.clone().sub(solar.world(i)).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.7).add(new THREE.Vector3(0, 0.32, 0)).normalize(); sel = i; setPlanet(i); setPicked(null); goal = null; fly = i === null ? 320 : solar.planets[i].r * k * (PLANETS[i][12] ? 13 : 5); controls.minDistance = i === null ? 1.25 : solar.planets[i].r * k * 1.8; },
@@ -137,7 +152,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
 
     const ray = new THREE.Raycaster();
     let down = [0, 0];
-    const onDown = (e: PointerEvent) => { down = [e.clientX, e.clientY]; goal = null; fly = 0; face = null; };
+    const onDown = (e: PointerEvent) => { pending = null; down = [e.clientX, e.clientY]; goal = null; fly = 0; face = null; };
     const onUp = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
       const b = renderer.domElement.getBoundingClientRect();
@@ -149,8 +164,17 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
         return;
       }
       ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), cam);
+      // a state name, or anywhere inside a state whose borders are showing
+      const px = e.clientX - b.left, py = e.clientY - b.top;
+      const named = tags.find((o) => o.on && Math.abs(o.x - px) < o.w / 2 + 6 && Math.abs(o.y - py) < 12);
+      if (named) return openState(named);
       const hit = ray.intersectObject(earth)[0]?.point.normalize();
       if (!hit) return;
+      if (dist() < 2.6) {
+        const lng = THREE.MathUtils.radToDeg(Math.atan2(-hit.z, hit.x)), lat = THREE.MathUtils.radToDeg(Math.asin(hit.y));
+        const st = tags.find((o) => o.rings.some((r) => inside(r, lng, lat)));
+        if (st) return openState(st);
+      }
       const f = SHAPES.find((s) => geoContains(s, [THREE.MathUtils.radToDeg(Math.atan2(-hit.z, hit.x)), THREE.MathUtils.radToDeg(Math.asin(hit.y))]));
       const c = lookup(f);
       setPicked(c ?? null);
@@ -178,7 +202,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     renderer.domElement.addEventListener('pointerleave', onLeave);
     renderer.domElement.addEventListener('pointerdown', onDown);
     renderer.domElement.addEventListener('pointerup', onUp);
-    renderer.domElement.addEventListener('wheel', () => { goal = null; fly = 0; });
+    renderer.domElement.addEventListener('wheel', () => { goal = null; fly = 0; pending = null; });
 
     let frame = 0, n = 0;
     const tick = () => {
@@ -223,28 +247,34 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       if (mode === 'blocked' && height > PREPARE) { mode = 'globe'; asked = false; setMapError(''); }
       if (mode === 'globe' && height < PREPARE) {
         if (!asked) prepare();
-        if (g3) follow();
+        // fewer camera updates while far off, so Google isn't fetching tiles for every step
+        if (g3 && (height < 1.8 || n % 10 === 0)) follow();
       }
       if (mode === 'globe' && g3 && height < HANDOFF) {
         closeSince ||= performance.now();
-        // wait for Google's imagery to settle, but never longer than 1.5 s
-        if (earthSteady() || performance.now() - closeSince > 1500) {
+        // wait for Google's imagery to settle, but never longer than 0.5 s
+        if (earthSteady() || performance.now() - closeSince > 500) {
           mode = 'map'; goal = null; fly = 0; closeSince = 0;
           tag.current!.style.display = 'none';
           setPicked(null); setMapOn(true);
+          if (pending) {
+            const to = pending; pending = null;
+            const range = THREE.MathUtils.clamp((to.span * EARTH_M * 1.2) / (Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * Math.min(1, cam.aspect)), 30000, (RETURN - 1) * EARTH_M * 0.9);
+            // glide in once the fade has finished
+            setTimeout(() => { if (alive && mode === 'map') g3.flyCameraTo({ endCamera: { center: { lat: to.lat, lng: to.lng, altitude: 0 }, range, tilt: 0, heading: 0 }, durationMillis: 1800 }); }, 500);
+          }
         }
       } else closeSince = 0;
-      if (n % 4 === 0) {
-        const used: number[][] = [];
-        tags.forEach((o) => {
-          const q = o.p.clone().project(cam);
-          const x = ((q.x + 1) / 2) * el.clientWidth, y = ((1 - q.y) / 2) * el.clientHeight, w = o.d.textContent!.length * 7;
-          const ok = d < 2.6 && solarT < 0.1 && o.p.dot(cam.position) > 1.1 && !used.some((z) => Math.abs(z[0] - x) < (z[2] + w) / 2 && Math.abs(z[1] - y) < 15);
-          if (ok) used.push([x, y, w]);
-          o.d.style.display = ok ? 'block' : 'none';
-          o.d.style.transform = `translate(${x - w / 2}px, ${y - 7}px)`;
-        });
-      }
+      // every frame; names already showing are placed first so they don't swap with neighbours
+      const used: Tag[] = [], show = d < 2.6 && solarT < 0.1;
+      [...tags].sort((a, b) => +b.on - +a.on).forEach((o) => {
+        const q = o.p.clone().project(cam);
+        o.x = ((q.x + 1) / 2) * el.clientWidth; o.y = ((1 - q.y) / 2) * el.clientHeight;
+        o.on = show && o.p.dot(cam.position) > (o.on ? 1.08 : 1.14) && !used.some((z) => Math.abs(z.x - o.x) < (z.w + o.w) / 2 + (o.on ? -8 : 8) && Math.abs(z.y - o.y) < (o.on ? 11 : 18));
+        if (o.on) used.push(o);
+        o.d.style.opacity = o.on ? '1' : '0';
+        o.d.style.transform = `translate3d(${o.x - o.w / 2}px, ${o.y - 7}px, 0)`;
+      });
       labels.current.forEach((l, i) => {
         if (!l) return;
         const q = solar.world(i).project(cam);
@@ -265,7 +295,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
   return (
     <div data-nav-dark data-lenis-prevent className="fixed inset-0 bg-black text-white">
       <div ref={host} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
-      <div ref={mapBox} className={`absolute inset-0 transition-opacity duration-1000 ${mapOn ? 'opacity-100' : 'pointer-events-none opacity-0'}`} />
+      <div ref={mapBox} className={`absolute inset-0 transition-opacity duration-500 ${mapOn ? 'opacity-100' : 'pointer-events-none opacity-0'}`} />
       {mapError && <p role="status" className="absolute inset-x-4 bottom-24 mx-auto w-fit rounded-2xl bg-black/80 px-4 py-2 text-center text-sm">{mapError}</p>}
       <div ref={tag} className="pointer-events-none absolute left-0 top-0 hidden"><span className="absolute -left-2 -top-2 h-4 w-4 animate-ping rounded-full bg-[#ffd98a]" /><span className="absolute -left-1.5 -top-1.5 h-3 w-3 rounded-full bg-[#ffd98a]" /><span className="absolute left-3 -top-3 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-sm font-semibold" /></div>
       {PLANETS.map((q, i) => (
@@ -278,7 +308,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
         </div>
       )}
       {planet !== null && <Hud i={planet} />}
-      <p className="pointer-events-none absolute left-6 top-24 text-sm text-white/70">{far ? 'Orbit distances compressed, sizes adjustable. Planet textures: Planet Pixel Emporium' : active ? `${active.name.common}: states and capital` : 'Drag to turn, click a country, zoom out for a surprise'}</p>
+      <p className="pointer-events-none absolute left-6 top-24 text-sm text-white/70">{far ? 'Orbit distances compressed, sizes adjustable. Planet textures: Planet Pixel Emporium' : active ? `${active.name.common}: click a state to open it on the map` : 'Drag to turn, click a country, zoom out for a surprise'}</p>
       <div className={`absolute left-6 flex gap-2 ${mapOn ? 'bottom-14' : 'bottom-6'}`}>{[['+', 0.75], ['−', 1.33]].map(([s, k]) => <button key={s} aria-label={s === '+' ? 'Zoom in' : 'Zoom out'} onClick={() => api.current?.zoom(k as number)} className="h-11 w-11 rounded-full border border-white/30 bg-black/40 text-xl">{s}</button>)}{mapOn && <button onClick={() => goGlobe.current()} className="h-11 rounded-full border border-white/30 bg-black/40 px-4 text-sm">Globe view</button>}</div>
       {picked && (
         <aside key={picked.cca3} className="absolute inset-x-3 bottom-20 max-h-[55vh] animate-[in_.6s_ease] overflow-y-auto rounded-3xl border border-white/15 bg-[#041a2b]/80 backdrop-blur-xl sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-24 sm:max-h-none sm:w-96">
