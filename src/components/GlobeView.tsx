@@ -9,6 +9,7 @@ import { realEarth } from '../globe/realEarth';
 import { SHAPES, useAdmin } from '../utils/data';
 import { earthSteady, loadEarth, warmMaps } from '../globe/googleMap';
 
+import { detail } from '../globe/detail';
 import { Intel, subsolar, type Stage } from './Intel';
 
 const vec = (lng: number, lat: number, r = 1) => new THREE.Vector3().setFromSphericalCoords(r, THREE.MathUtils.degToRad(90 - lat), THREE.MathUtils.degToRad(lng + 90));
@@ -61,6 +62,10 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
   const [mapOn, setMapOn] = useState(false);
   const [mapError, setMapError] = useState('');
   const goGlobe = useRef(() => {});
+  const [auto, setAuto] = useState(() => { try { return localStorage.getItem('wander-auto-map') !== 'off'; } catch { return true; } });
+  const autoRef = useRef(auto);
+  autoRef.current = auto;
+  const toggleAuto = () => { setAuto(!auto); try { localStorage.setItem('wander-auto-map', auto ? 'off' : 'on'); } catch { /* not saved */ } };
   const [stage, setStage] = useState<Stage | null>(null);
   useEffect(() => { mapBox.current!.inert = !mapOn; }, [mapOn]);
   const active = picked ?? near;
@@ -78,8 +83,9 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     const { surface: earth, clouds, atmosphere, sun: sunDir } = globe;
     const borders = lines(SHAPES.flatMap((f) => (f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.flat())), '#dbeefe', 1.002, 0.2);
     const stars = sky();
-    const layer: Stage = { group: new THREE.Group(), cam, canvas: renderer.domElement, live: false, hit: false };
+    const layer: Stage = { group: new THREE.Group(), cam, canvas: renderer.domElement, live: false, hit: false, focus: null, chase: false, area: null, goTo: null };
     scene.add(layer.group);
+    const patch = detail(scene);
     setStage(layer);
     scene.add(earth, clouds, atmosphere, borders, stars);
     const deep = deepStars();
@@ -184,6 +190,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       const f = SHAPES.find((s) => geoContains(s, [THREE.MathUtils.radToDeg(Math.atan2(-hit.z, hit.x)), THREE.MathUtils.radToDeg(Math.asin(hit.y))]));
       const c = lookup(f);
       setPicked(c ?? null);
+      layer.area = c ? f : null;
       if (c) goal = vec(...(geoCentroid(f) as [number, number]), c.area > 3e6 ? 2.4 : 1.7);
     };
     const tip = document.createElement('div');
@@ -211,12 +218,21 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     renderer.domElement.addEventListener('wheel', () => { goal = null; fly = 0; pending = null; });
 
     let frame = 0, n = 0;
+    let chased = false;
     const tick = () => {
       frame = requestAnimationFrame(tick);
       if (mode === 'map') { // our globe is hidden, so skip drawing it
         if (g3.range > (RETURN - 1) * EARTH_M) takeBack(); else return;
       }
       if (goal) { const len = THREE.MathUtils.lerp(cam.position.length(), goal.length(), 0.06); cam.position.lerp(goal, 0.06).setLength(len); if (cam.position.distanceTo(goal) < 0.005) goal = null; }
+      const spot = sel === null ? layer.focus?.() : null;
+      if (spot && layer.chase) {
+        goal = null; fly = 0;
+        const height = Math.max(1.25, spot.length() + 0.24), len = THREE.MathUtils.lerp(cam.position.length(), height, 0.07);
+        cam.position.lerp(spot.clone().setLength(height), 0.07).setLength(len);
+      }
+      if (spot) chased = true; else if (chased) { chased = false; if (dist() < 1.8) fly = 1.9; }
+      if (sel === null) controls.minDistance = spot || !autoRef.current ? 1.12 : 1.25;
       const want = sel !== null ? solar.world(sel) : solar.sunPos.clone().multiplyScalar(THREE.MathUtils.smoothstep(dist(), 40, 300));
       const shift = want.sub(controls.target).multiplyScalar(0.07);
       controls.target.add(shift); cam.position.add(shift);
@@ -250,15 +266,17 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
         setFar(d > 30 || sel !== null);
         setNear(sel === null && d < 2 ? lookup(SHAPES.find((s) => geoContains(s, p))) ?? null : null);
       }
+      if (layer.goTo) { goal = layer.goTo.setLength(1.9); layer.goTo = null; }
+      patch(cam, sel === null);
       renderer.render(scene, cam);
       const height = sel === null ? dist() : Infinity;
       if (mode === 'blocked' && height > PREPARE) { mode = 'globe'; asked = false; setMapError(''); }
-      if (mode === 'globe' && height < PREPARE) {
+      if (mode === 'globe' && height < PREPARE && autoRef.current && !layer.focus) {
         if (!asked) prepare();
         // fewer camera updates while far off, so Google isn't fetching tiles for every step
         if (g3 && (height < 1.8 || n % 10 === 0)) follow();
       }
-      if (mode === 'globe' && g3 && height < HANDOFF) {
+      if (mode === 'globe' && g3 && height < HANDOFF && autoRef.current && !layer.focus) {
         closeSince ||= performance.now();
         // wait for Google's imagery to settle, but never longer than 0.5 s
         if (earthSteady() || performance.now() - closeSince > 500) {
@@ -318,6 +336,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       )}
       {planet !== null && <Hud i={planet} />}
       <p className="pointer-events-none absolute left-6 top-24 text-sm text-white/70">{far ? 'Orbit distances compressed, sizes adjustable. Planet textures: Planet Pixel Emporium' : active ? `${active.name.common}: click a state to open it on the map` : 'Drag to turn, click a country, zoom out for a surprise'}</p>
+      {!mapOn && <button aria-pressed={auto} onClick={toggleAuto} className="absolute bottom-6 left-32 rounded-full border border-white/20 bg-black/50 px-4 py-2 text-sm backdrop-blur-md">Maps on zoom: {auto ? 'On' : 'Off'}</button>}
       <div className={`absolute left-6 flex gap-2 ${mapOn ? 'bottom-14' : 'bottom-6'}`}>{[['+', 0.75], ['−', 1.33]].map(([s, k]) => <button key={s} aria-label={s === '+' ? 'Zoom in' : 'Zoom out'} onClick={() => api.current?.zoom(k as number)} className="h-11 w-11 rounded-full border border-white/30 bg-black/40 text-xl">{s}</button>)}{mapOn && <button onClick={() => goGlobe.current()} className="h-11 rounded-full border border-white/30 bg-black/40 px-4 text-sm">Globe view</button>}</div>
       {picked && (
         <aside key={picked.cca3} className="absolute inset-x-3 bottom-20 max-h-[55vh] animate-[in_.6s_ease] overflow-y-auto rounded-3xl border border-white/15 bg-[#041a2b]/80 backdrop-blur-xl sm:inset-x-auto sm:bottom-6 sm:right-6 sm:top-24 sm:max-h-none sm:w-96">

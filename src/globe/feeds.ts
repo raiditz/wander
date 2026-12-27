@@ -2,7 +2,7 @@ import * as sat from 'satellite.js';
 import { DESTINATIONS_INDEX } from '../data/destinationsIndex';
 
 export type Pos = { lat: number; lng: number; alt?: number };
-export type Mark = Pos & { title: string; note: string; img?: string; tint?: string; heading?: number; audio?: string; open?: any; orbit?: number; move?: (t: Date) => Pos | null };
+export type Mark = Pos & { title: string; note: string; img?: string; tint?: string; country?: string; heading?: number; audio?: string; open?: any; orbit?: number; move?: (t: Date) => Pos | null };
 export type Feed = { label: string; color: string; size: number; every: number; on?: boolean; lines?: () => Promise<Pos[]>; load: () => Promise<Mark[]> };
 
 /** Fetch with a local cache, so free rate limits last and an outage shows the last good copy. */
@@ -71,9 +71,24 @@ const fires = async (): Promise<Mark[]> => {
   return rows.filter((_, i) => i % step === 0).map((r) => ({ lat: +r[col('latitude')], lng: +r[col('longitude')], title: 'Active fire detection', note: `${r[col('acq_date')]}, fire power ${r[col('frp')]} MW (NASA FIRMS)` }));
 };
 
+/** Free official traffic and road cameras. A source that fails is left out. */
+const cameras = async (): Promise<Mark[]> => {
+  const t = Math.floor(Date.now() / 3e5);
+  const cam = (country: string, lat: number, lng: number, title: string, img: string): Mark => ({ country, lat, lng, title, note: `Public camera, ${country}`, img: `${img}${img.includes('?') ? '&' : '?'}t=${t}` });
+  const all = await Promise.allSettled([
+    json('https://api.tfl.gov.uk/Place/Type/JamCam').then((d) => d.map((c: any) => cam('United Kingdom', c.lat, c.lon, c.commonName, c.additionalProperties.find((p: any) => p.key === 'imageUrl')?.value))),
+    json('https://api.data.gov.sg/v1/transport/traffic-images').then((d) => d.items[0].cameras.map((c: any) => cam('Singapore', c.location.latitude, c.location.longitude, `Camera ${c.camera_id}`, c.image))),
+    json('https://tie.digitraffic.fi/api/weathercam/v1/stations').then((d) => d.features.filter((f: any) => f.properties.presets?.length).map((f: any) => cam('Finland', f.geometry.coordinates[1], f.geometry.coordinates[0], f.properties.name, `https://weathercam.digitraffic.fi/${f.properties.presets[0].id}.jpg`))),
+    json('/api/nyccams').then((d) => d.filter((c: any) => String(c.isOnline) === 'true').map((c: any) => cam('United States', c.latitude, c.longitude, c.name, c.imageUrl))),
+  ]);
+  const list = all.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  if (!list.length) throw new Error('no cameras');
+  return list;
+};
+
 export const FEEDS: Record<string, Feed> = {
   satellites: { label: 'Satellites', color: '#e8f4ff', size: 5, every: 3 * HOUR, on: true, load: async () => [...(await tle('stations')), ...(await tle('visual'))] },
-  flights: { label: 'Flights', color: '#ffe27a', size: 4, every: 5 * 6e4, load: flights },
+  flights: { label: 'Flights', color: '#ffe27a', size: 4, every: 5 * 6e4, on: true, load: flights },
   quakes: { label: 'Earthquakes', color: '#ff7a59', size: 10, every: 6e4, on: true, load: async () => (await json('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson')).features.map((f: any) => ({ lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], title: `Magnitude ${f.properties.mag.toFixed(1)}`, note: `${f.properties.place}, ${new Date(f.properties.time).toLocaleString()} (USGS)` })) },
   events: { label: 'Fires and storms', color: '#ffb02e', size: 9, every: HOUR / 2, load: async () => (await json('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=300')).events.flatMap((e: any) => {
     const g = e.geometry.at(-1);
@@ -85,11 +100,11 @@ export const FEEDS: Record<string, Feed> = {
     const list = await json(`https://de1.api.radio-browser.info${q}`, 6 * HOUR).catch(() => json(`https://de2.api.radio-browser.info${q}`));
     return list.map((s: any) => ({ lat: s.geo_lat, lng: s.geo_long, title: s.name, note: `${s.country}${s.tags ? `, ${s.tags.split(',').slice(0, 3).join(', ')}` : ''}`, audio: s.url_resolved }));
   } },
-  cameras: { label: 'London cameras', color: '#ff8fd0', size: 6, every: HOUR, load: async () => (await json('https://api.tfl.gov.uk/Place/Type/JamCam')).map((c: any) => ({ lat: c.lat, lng: c.lon, title: c.commonName, note: 'Traffic camera still (Transport for London)', img: c.additionalProperties.find((p: any) => p.key === 'imageUrl')?.value })) },
+  cameras: { label: 'Public cameras', color: '#ff8fd0', size: 6, every: 5 * 6e4, load: cameras },
   weather: { label: 'Weather', color: '#8fd3ff', size: 9, every: HOUR, load: () => meteo('api.open-meteo.com/v1/forecast', 'temperature_2m,wind_speed_10m,precipitation', (c) => [`${c.temperature_2m} °C, wind ${c.wind_speed_10m} km/h, rain ${c.precipitation} mm`, c.temperature_2m > 30 ? '#ff6b4a' : c.temperature_2m > 18 ? '#ffd166' : c.temperature_2m > 5 ? '#7ee0c2' : '#8fb8ff']) },
   air: { label: 'Air quality', color: '#9be564', size: 9, every: HOUR, load: () => meteo('air-quality-api.open-meteo.com/v1/air-quality', 'us_aqi,pm2_5', (c) => [`US AQI ${c.us_aqi ?? 'unknown'}, PM2.5 ${c.pm2_5 ?? '?'} µg/m³`, c.us_aqi > 150 ? '#ff4d6d' : c.us_aqi > 100 ? '#ff9f43' : c.us_aqi > 50 ? '#ffe066' : '#6ee787']) },
   fires: { label: 'Fire detections', color: '#ff3b1f', size: 4, every: HOUR / 2, load: fires },
-  cables: { label: 'Cables (TeleGeography)', color: '#35e0d0', size: 1, every: 24 * HOUR, load: async () => [], lines: async () => (await json('/api/cables')).features.flatMap((f: any) => f.geometry.coordinates.flatMap((l: number[][]) => l.slice(1).flatMap((p, i) => [{ lng: l[i][0], lat: l[i][1] }, { lng: p[0], lat: p[1] }]))) },
+  cables: { label: 'Network cables', color: '#35e0d0', size: 1, every: 24 * HOUR, load: async () => [], lines: async () => (await json('/api/cables')).features.flatMap((f: any) => f.geometry.coordinates.flatMap((l: number[][]) => l.slice(1).flatMap((p, i) => [{ lng: l[i][0], lat: l[i][1] }, { lng: p[0], lat: p[1] }]))) },
   ships: { label: 'Ships', color: '#4fa8ff', size: 4, every: 5 * 6e4, load: async () => {
     const url = import.meta.env.VITE_FLIGHTS_URL?.replace('flights.json', 'ships.json');
     if (!url) throw new Error('not set up');
@@ -119,3 +134,6 @@ export const FEEDS: Record<string, Feed> = {
   bikes: { label: 'Bike share', color: '#b8a1ff', size: 6, every: 24 * HOUR, load: async () => (await json('https://api.citybik.es/v2/networks', 24 * HOUR)).networks.map((n: any) => ({ lat: n.location.latitude, lng: n.location.longitude, title: n.name, note: `Bike share in ${n.location.city} (CityBikes)` })) },
   places: { label: 'Destinations', color: '#7cc4ff', size: 11, every: 24 * HOUR, on: true, load: async () => DESTINATIONS_INDEX.map((d: any) => ({ ...d.coords, title: d.name, note: 'Wander destination', open: d })) },
 };
+
+// only these layers are shown on the globe
+for (const key of Object.keys(FEEDS)) if (!['satellites', 'flights', 'cameras', 'cables', 'weather'].includes(key)) delete FEEDS[key];

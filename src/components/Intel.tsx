@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { geoBounds, geoContains } from 'd3-geo';
+import { model } from '../globe/models';
+import { outline, wms } from '../globe/detail';
 import { SHAPES, iconMaterial } from '../globe/icons';
 import { FEEDS, type Mark, type Pos } from '../globe/feeds';
 
-export type Stage = { group: THREE.Group; cam: THREE.PerspectiveCamera; canvas: HTMLCanvasElement; live: boolean; hit: boolean };
+export type Stage = { group: THREE.Group; cam: THREE.PerspectiveCamera; canvas: HTMLCanvasElement; live: boolean; hit: boolean; focus: null | (() => THREE.Vector3); chase: boolean; area: any; goTo: THREE.Vector3 | null };
 const at = ({ lat, lng, alt = 0 }: Pos) => new THREE.Vector3().setFromSphericalCoords(1.012 + Math.max(0, alt) / 6371, THREE.MathUtils.degToRad(90 - lat), THREE.MathUtils.degToRad(lng + 90));
 /** True when the planet isn't between the camera and the point. */
 const seen = (p: THREE.Vector3, cam: THREE.Vector3) => {
@@ -42,6 +45,52 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
   const path = useRef<THREE.Line>();
   const audio = useRef<HTMLAudioElement>();
 
+  const [, setBeat] = useState(0);
+  const [over, setOver] = useState('');
+  const [view, setView] = useState('');
+  const border = useRef<any>(null);
+  const region = useRef<any>(null);
+  const craft = useRef<THREE.Object3D>();
+  const within = (m: Pos) => {
+    const r = region.current;
+    if (!r) return true;
+    const [[w, s], [e, n]] = r.box;
+    if (m.lat < s || m.lat > n || (w <= e && (m.lng < w || m.lng > e))) return false;
+    return geoContains(r.area, [m.lng, m.lat]);
+  };
+  /** Hide everything outside the selected country and count what is left. */
+  const filter = () => {
+    const counts: string[] = [];
+    Object.entries(data.current).forEach(([key, l]) => {
+      const show = l.points.geometry.attributes.show as THREE.BufferAttribute | undefined;
+      if (!show) return;
+      let n = 0;
+      l.marks.forEach((m, i) => { const yes = within(m); n += +yes; show.setX(i, +yes); });
+      show.needsUpdate = true;
+      counts.push(`${n.toLocaleString()} ${FEEDS[key].label.toLowerCase()}`);
+    });
+    setOver(region.current ? counts.join(', ') : '');
+  };
+  const unfollow = () => {
+    stage.focus = null;
+    if (craft.current) { stage.group.remove(craft.current); craft.current = undefined; }
+  };
+  const follow = (m: Mark) => {
+    if (!m.move) return;
+    const body = model(!m.orbit ? 'plane' : m.title.startsWith('ISS') ? 'iss' : 'sat');
+    stage.group.add(body);
+    craft.current = body;
+    stage.chase = true;
+    stage.focus = () => {
+      const p = m.move!(new Date());
+      if (p) Object.assign(m, p);
+      const v = at(m), next = m.orbit ? m.move!(new Date(Date.now() + 10000)) : null;
+      body.position.copy(v);
+      body.up.copy(v).normalize();
+      body.lookAt(next ? at(next) : nose(m));
+      return v;
+    };
+  };
   const say = (key: string, text: string) => setStatus((s) => ({ ...s, [key]: text }));
   const drop = (key: string) => {
     const l = data.current[key];
@@ -74,6 +123,8 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
         stage.group.add(points);
         data.current[key] = { marks, points, at: Date.now() };
       }
+      if (!segments) geometry.setAttribute('show', new THREE.Float32BufferAttribute(marks.map(() => 1), 1));
+      filter();
       say(key, segments ? 'Shown' : marks.length.toLocaleString());
     } catch {
       if (data.current[key]) data.current[key].at = Date.now();
@@ -86,7 +137,10 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
   const pick = (m: Mark | null) => {
     clearPath();
     setRoad('');
+    setView('');
     setInfo(m);
+    unfollow();
+    if (m) follow(m);
     if (!m?.orbit || !m.move) return;
     const pts = Array.from({ length: 181 }, (_, i) => m.move!(new Date(Date.now() + (i / 180) * m.orbit! * 60000))).filter(Boolean) as Pos[];
     path.current = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(at)), new THREE.LineBasicMaterial({ color: '#7cc4ff', transparent: true, opacity: 0.7 }));
@@ -123,8 +177,11 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
 
   useEffect(() => {
     Object.keys(FEEDS).forEach((k) => want.current[k] && load(k));
+    let beat = 0;
     const id = setInterval(() => {
       if (document.hidden) return;
+      setBeat(++beat);
+      if (region.current && beat % 10 === 0) filter();
       const now = new Date();
       Object.entries(data.current).forEach(([key, l]) => {
         if (now.getTime() - l.at > FEEDS[key].every) load(key);
@@ -150,12 +207,13 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
     let down = [0, 0];
     const press = (e: PointerEvent) => { down = [e.clientX, e.clientY]; stage.hit = false; };
     const release = (e: PointerEvent) => {
-      if (!stage.group.visible || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+      if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) { stage.chase = false; return; }
+      if (!stage.group.visible) return;
       const b = stage.canvas.getBoundingClientRect();
       let best: Mark | null = null, near = 14;
       Object.values(data.current).forEach(({ marks }) => marks.forEach((m) => {
         const p = at(m);
-        if (!seen(p, stage.cam.position)) return;
+        if (!within(m) || !seen(p, stage.cam.position)) return;
         p.project(stage.cam);
         const d = Math.hypot(((p.x + 1) / 2) * b.width + b.left - e.clientX, ((1 - p.y) / 2) * b.height + b.top - e.clientY);
         if (d < near) { near = d; best = m; }
@@ -167,8 +225,18 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
     const host = stage.canvas.parentElement!;
     host.addEventListener('pointerdown', press, true);
     host.addEventListener('pointerup', release, true);
-    return () => { host.removeEventListener('pointerdown', press, true); host.removeEventListener('pointerup', release, true); clearPath(); Object.keys(data.current).forEach(drop); audio.current?.pause(); stage.live = false; };
+    return () => { host.removeEventListener('pointerdown', press, true); host.removeEventListener('pointerup', release, true); clearPath(); unfollow(); Object.keys(data.current).forEach(drop); audio.current?.pause(); stage.live = false; };
   }, [stage]);
+
+  useEffect(() => {
+    region.current = country && stage.area ? { area: stage.area, box: geoBounds(stage.area) } : null;
+    filter();
+    if (!region.current) return;
+    const line = outline(region.current.area, stage.canvas.clientWidth, stage.canvas.clientHeight);
+    border.current = line;
+    stage.group.add(line);
+    return () => { stage.group.remove(line); line.geometry.dispose(); line.material.dispose(); };
+  }, [country]);
 
   useEffect(() => {
     setSky('');
@@ -198,8 +266,19 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
             {on[key] && <span className="ml-auto text-xs tabular-nums text-white/60">{status[key]}</span>}
           </button>
         ))}
+        {open && on.satellites && <button onClick={() => { const iss = data.current.satellites?.marks.find((m) => m.title.startsWith('ISS')); if (iss) pick(iss); }} className={row}>Go to the ISS</button>}
         {open && <button aria-pressed={sun} onClick={() => { stage.live = !sun; setSun(!sun); }} className={`${row} ${sun ? '' : 'text-white/55'}`}>Live daylight<span className="ml-auto text-xs">{sun ? 'On' : 'Off'}</span></button>}
       </div>
+      {on.cameras && !info && data.current.cameras && (
+        <div className={`${box} grid shrink-0 grid-cols-2 gap-1.5 p-1.5`}>
+          {[...new Map(data.current.cameras.marks.filter(within).map((m) => [m.country, m])).values()].map((m) => (
+            <button key={m.country} onClick={() => { pick(m); stage.goTo = at(m); }} className="text-left text-xs">
+              <img src={m.img} alt={m.title} loading="lazy" className="aspect-video w-full rounded-lg object-cover" />{m.country}
+            </button>
+          ))}
+        </div>
+      )}
+      {over && <p className={`${box} px-3 py-2 text-xs`}>Over {country?.name.common} now: {over}</p>}
       {sky && <p className={`${box} px-3 py-2 text-xs`}>Central {country.name.common}: {sky} (Open-Meteo)</p>}
       {news.length > 0 && (
         <div className={`${box} max-h-40 overflow-y-auto px-3 py-2 text-xs`}>
@@ -212,6 +291,20 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
         <div className={`${box} p-3`}>
           <p className="font-semibold">{info.title}</p>
           <p className="mt-1 text-xs text-white/70">{info.note}</p>
+          {info.move && (
+            <dl className="mt-2 grid grid-cols-2 gap-x-2 text-xs tabular-nums">
+              <dt className="text-white/60">Latitude</dt><dd>{info.lat.toFixed(3)}°</dd>
+              <dt className="text-white/60">Longitude</dt><dd>{info.lng.toFixed(3)}°</dd>
+              <dt className="text-white/60">Altitude</dt><dd>{(info.alt ?? 0).toFixed(1)} km</dd>
+              {info.orbit && <><dt className="text-white/60">Speed</dt><dd>{Math.round((2 * Math.PI * (6371 + (info.alt ?? 0)) * 60) / info.orbit).toLocaleString()} km/h</dd><dt className="text-white/60">One orbit</dt><dd>{Math.round(info.orbit)} min</dd></>}
+            </dl>
+          )}
+          {info.move && <button onClick={() => { stage.chase = true; }} className="mr-4 mt-2 text-[#7cc4ff]">Follow</button>}
+          <button onClick={() => {
+            const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+            setView(view ? '' : wms('VIIRS_SNPP_CorrectedReflectance_TrueColor', Math.max(-90, info.lat - 3), info.lng - 3, Math.min(90, info.lat + 3), info.lng + 3, 480, `&TIME=${day}`));
+          }} className="mr-4 mt-2 text-[#7cc4ff]">{view ? 'Hide satellite view' : 'Satellite view'}</button>
+          {view && <figure className="mt-2"><img src={view} alt="Satellite image of the area below" className="w-full rounded-lg" /><figcaption className="mt-1 text-xs text-white/60">The area below, photographed yesterday (NASA GIBS). Dark gaps mean no pass or night.</figcaption></figure>}
           {info.img && <img src={info.img} alt={info.title} className="mt-2 w-full rounded-lg" />}
           {info.audio && <button onClick={() => play(info.audio!)} className="mr-4 mt-2 text-[#7cc4ff]">{playing === info.audio ? 'Pause' : 'Listen'}</button>}
           {info.open && <button onClick={() => onOpen({ kind: 'country', countryId: info.open.countryId, continentId: info.open.continentId })} className="mr-4 mt-2 text-[#7cc4ff]">Open country</button>}

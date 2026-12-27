@@ -37,7 +37,7 @@ export const iconMaterial = (key: string, ratio: number) => new THREE.ShaderMate
   depthWrite: false,
   uniforms: { map: { value: texture(key) }, size: { value: (SHAPES[key]?.[1] ?? 10) * ratio } },
   vertexShader: `
-    attribute vec3 ahead; attribute vec3 tint; uniform float size; varying vec3 vTint; varying float vAngle;
+    attribute vec3 ahead; attribute vec3 tint; attribute float show; uniform float size; varying vec3 vTint; varying float vAngle;
     void main() {
       vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       vec4 b = projectionMatrix * modelViewMatrix * vec4(ahead, 1.0);
@@ -46,7 +46,7 @@ export const iconMaterial = (key: string, ratio: number) => new THREE.ShaderMate
       vTint = tint;
       gl_Position = a;
       // smaller when zoomed out, to limit clutter
-      gl_PointSize = size * clamp(3.5 / length(cameraPosition), 0.6, 1.4);
+      gl_PointSize = show * size * clamp(3.5 / length(cameraPosition), 0.6, 1.4);
     }`,
   fragmentShader: `
     uniform sampler2D map; varying vec3 vTint; varying float vAngle;
@@ -54,7 +54,7 @@ export const iconMaterial = (key: string, ratio: number) => new THREE.ShaderMate
       vec2 p = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y);
       float c = cos(vAngle), s = sin(vAngle);
       vec4 t = texture2D(map, vec2(c * p.x - s * p.y, s * p.x + c * p.y) + 0.5);
-      if (t.a < 0.05) discard;
+      if (t.a < 0.05) discard; // hidden points have zero size
       gl_FragColor = vec4(vTint * t.rgb, t.a);
       #include <colorspace_fragment>
     }`,
