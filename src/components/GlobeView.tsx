@@ -9,6 +9,8 @@ import { realEarth } from '../globe/realEarth';
 import { SHAPES, useAdmin } from '../utils/data';
 import { earthSteady, loadEarth, warmMaps } from '../globe/googleMap';
 
+import { Intel, subsolar, type Stage } from './Intel';
+
 const vec = (lng: number, lat: number, r = 1) => new THREE.Vector3().setFromSphericalCoords(r, THREE.MathUtils.degToRad(90 - lat), THREE.MathUtils.degToRad(lng + 90));
 const lines = (rings: [number, number][][], color: string, r: number, opacity: number) => {
   const p: THREE.Vector3[] = [];
@@ -59,6 +61,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
   const [mapOn, setMapOn] = useState(false);
   const [mapError, setMapError] = useState('');
   const goGlobe = useRef(() => {});
+  const [stage, setStage] = useState<Stage | null>(null);
   useEffect(() => { mapBox.current!.inert = !mapOn; }, [mapOn]);
   const active = picked ?? near;
   const admin = useAdmin(active?.cca3);
@@ -75,6 +78,9 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     const { surface: earth, clouds, atmosphere, sun: sunDir } = globe;
     const borders = lines(SHAPES.flatMap((f) => (f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.flat())), '#dbeefe', 1.002, 0.2);
     const stars = sky();
+    const layer: Stage = { group: new THREE.Group(), cam, canvas: renderer.domElement, live: false, hit: false };
+    scene.add(layer.group);
+    setStage(layer);
     scene.add(earth, clouds, atmosphere, borders, stars);
     const deep = deepStars();
     scene.add(deep.points);
@@ -154,7 +160,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     let down = [0, 0];
     const onDown = (e: PointerEvent) => { pending = null; down = [e.clientX, e.clientY]; goal = null; fly = 0; face = null; };
     const onUp = (e: PointerEvent) => {
-      if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+      if (layer.hit || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
       const b = renderer.domElement.getBoundingClientRect();
       if (dist() > 25) {
         const hits = PLANETS.map((_, i) => { const v = solar.world(i).project(cam); return [i, Math.hypot(((v.x + 1) / 2) * b.width + b.left - e.clientX, ((1 - v.y) / 2) * b.height + b.top - e.clientY), v.z]; }).filter((h) => h[1] < 34 && h[2] < 1).sort((x, y) => x[1] - y[1]);
@@ -234,6 +240,8 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       const view = cam.position.clone().sub(controls.target).normalize();
       const side = new THREE.Vector3(0, 1, 0).cross(view).normalize();
       sunDir.copy(view).addScaledVector(side, 0.85 * THREE.MathUtils.smoothstep(d, HANDOFF, 2.4)).addScaledVector(new THREE.Vector3(0, 1, 0), 0.2 * THREE.MathUtils.smoothstep(d, HANDOFF, 2.4)).normalize().lerp(solar.sunPos.clone().normalize(), solarT).normalize();
+      layer.group.visible = solarT < 0.1;
+      if (layer.live && solarT < 0.1) sunDir.copy(vec(...subsolar()));
       globe.update(THREE.MathUtils.clamp(d - 1.7, 0, 0.9));
       if (n % 3 === 0) hover();
       if (++n % 20 === 0) {
@@ -301,6 +309,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       {PLANETS.map((q, i) => (
         <button key={q[0]} ref={(n) => { labels.current[i] = n; }} onClick={() => api.current?.select(i)} className="absolute left-0 top-0 hidden whitespace-nowrap text-left font-mono text-xs text-[#bfe2ff]"><b className="block text-sm text-white">{q[0]}</b>{q[2]} AU · {((2 * Math.PI * q[2] * 149597870) / (q[3] * 86400)).toFixed(1)} km/s</button>
       ))}
+      {stage && <Intel stage={stage} hidden={mapOn || far} country={picked} onOpen={onOpenRegionMap} />}
       {far && (
         <div className="absolute inset-x-0 bottom-20 flex flex-col items-center gap-3 px-4">
           <label className="flex items-center gap-3 rounded-full bg-black/60 px-5 py-2 text-sm">Planet size <input type="range" min="0.3" max="3.5" step="0.1" value={grow} onChange={(e) => { setGrow(+e.target.value); api.current?.grow(+e.target.value); }} /> {grow.toFixed(1)}×</label>

@@ -1,0 +1,32 @@
+name: flights
+on:
+  schedule: [{ cron: '*/15 * * * *' }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: flights
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - env:
+          ID: ${{ secrets.OPENSKY_CLIENT_ID }}
+          SECRET: ${{ secrets.OPENSKY_CLIENT_SECRET }}
+          AIS: ${{ secrets.AISSTREAM_API_KEY }}
+          TOKEN: ${{ github.token }}
+        run: |
+          mkdir out && cd out
+          # start from the last snapshot, so one failing source doesn't erase its data
+          for f in flights ships; do curl -sf -o $f.json "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/data/$f.json" || rm -f $f.json; done
+          AUTH=()
+          if [ -n "$ID" ]; then
+            T=$(curl -sf -d grant_type=client_credentials -d client_id="$ID" --data-urlencode client_secret="$SECRET" https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token | jq -r .access_token)
+            AUTH=(-H "Authorization: Bearer $T")
+          fi
+          curl -sf --max-time 90 "${AUTH[@]}" https://opensky-network.org/api/states/all -o f.tmp && mv f.tmp flights.json || echo "flights failed"
+          if [ -n "$AIS" ]; then node ../.github/ships.mjs || echo "ships failed"; fi
+          git init -q -b data && git add ./*.json
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "snapshot [skip ci]"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" data
