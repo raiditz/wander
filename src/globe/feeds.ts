@@ -71,6 +71,9 @@ const fires = async (): Promise<Mark[]> => {
   return rows.filter((_, i) => i % step === 0).map((r) => ({ lat: +r[col('latitude')], lng: +r[col('longitude')], title: 'Active fire detection', note: `${r[col('acq_date')]}, fire power ${r[col('frp')]} MW (NASA FIRMS)` }));
 };
 
+let webcamCountry = '';
+export const setWebcamCountry = (code: string) => { webcamCountry = code; };
+
 /** Free official traffic and road cameras. A source that fails is left out. */
 const cameras = async (): Promise<Mark[]> => {
   const t = Math.floor(Date.now() / 3e5);
@@ -80,6 +83,7 @@ const cameras = async (): Promise<Mark[]> => {
     json('https://api.data.gov.sg/v1/transport/traffic-images').then((d) => d.items[0].cameras.map((c: any) => cam('Singapore', c.location.latitude, c.location.longitude, `Camera ${c.camera_id}`, c.image))),
     json('https://tie.digitraffic.fi/api/weathercam/v1/stations').then((d) => d.features.filter((f: any) => f.properties.presets?.length).map((f: any) => cam('Finland', f.geometry.coordinates[1], f.geometry.coordinates[0], f.properties.name, `https://weathercam.digitraffic.fi/${f.properties.presets[0].id}.jpg`))),
     json('/api/nyccams').then((d) => d.filter((c: any) => String(c.isOnline) === 'true').map((c: any) => cam('United States', c.latitude, c.longitude, c.name, c.imageUrl))),
+    webcamCountry ? json(`/api/webcams?country=${webcamCountry}`).then((d) => d.webcams.map((w: any): Mark => ({ country: w.location.country, lat: w.location.latitude, lng: w.location.longitude, title: w.title, note: 'Webcam from Windy.com', img: w.images.current.preview }))) : Promise.resolve([]),
   ]);
   const list = all.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
   if (!list.length) throw new Error('no cameras');

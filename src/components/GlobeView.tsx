@@ -62,7 +62,8 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
   const [mapOn, setMapOn] = useState(false);
   const [mapError, setMapError] = useState('');
   const goGlobe = useRef(() => {});
-  const [auto, setAuto] = useState(() => { try { return localStorage.getItem('wander-auto-map') !== 'off'; } catch { return true; } });
+  const [place, setPlace] = useState('');
+  const [auto, setAuto] = useState(() => { try { return localStorage.getItem('wander-auto-map') === 'on'; } catch { return false; } });
   const autoRef = useRef(auto);
   autoRef.current = auto;
   const toggleAuto = () => { setAuto(!auto); try { localStorage.setItem('wander-auto-map', auto ? 'off' : 'on'); } catch { /* not saved */ } };
@@ -132,6 +133,9 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     let pending: { lat: number; lng: number; span: number } | null = null;
     const openState = (o: Tag) => {
       const u = o.p.clone().normalize();
+      layer.area = o.rings;
+      setPlace(o.d.textContent ?? '');
+      if (!autoRef.current) { goal = u.setLength(THREE.MathUtils.clamp(1 + o.span * 2.4, 1.03, 1.7)); fly = 0; face = null; return; }
       pending = { lat: THREE.MathUtils.radToDeg(Math.asin(u.y)), lng: THREE.MathUtils.radToDeg(Math.atan2(-u.z, u.x)), span: o.span };
       if (!asked) prepare();
       goal = u.setLength(1.38); fly = 0; face = null;
@@ -154,7 +158,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
           names.appendChild(span);
           return { d: span, p: mid, rings: st.r, span: Math.max(...ring.map((c) => vec(c[0], c[1]).angleTo(mid))), size: ring.length, w: st.n.length * 7, x: 0, y: 0, on: false };
         }).sort((x: any, y: any) => y.size - x.size); states = lines(d.states.flatMap((s: any) => s.r), '#ffd98a', 1.003, 0.9); scene.add(states); } },
-      zoom: (f) => { if (mode === 'map') { flyMap(g3.range * (f < 1 ? 0.5 : 2), 500); return; } fly = THREE.MathUtils.clamp(dist() * f, controls.minDistance, 800); },
+      zoom: (f) => { if (mode === 'map') { flyMap(g3.range * (f < 1 ? 0.5 : 2), 500); return; } fly = THREE.MathUtils.clamp(sel === null && dist() < 2 ? 1 + (dist() - 1) * f : dist() * f, controls.minDistance, 800); },
       select: (i) => { face = i === null ? null : solar.sunPos.clone().sub(solar.world(i)).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.7).add(new THREE.Vector3(0, 0.32, 0)).normalize(); sel = i; setPlanet(i); setPicked(null); goal = null; fly = i === null ? 320 : solar.planets[i].r * k * (PLANETS[i][12] ? 13 : 5); controls.minDistance = i === null ? 1.25 : solar.planets[i].r * k * 1.8; },
       grow: (v) => { k = v; if (sel !== null) api.current!.select(sel); },
       home: () => { face = null; sel = null; setPlanet(null); controls.minDistance = 1.25; fly = 3.6; },
@@ -190,7 +194,8 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       const f = SHAPES.find((s) => geoContains(s, [THREE.MathUtils.radToDeg(Math.atan2(-hit.z, hit.x)), THREE.MathUtils.radToDeg(Math.asin(hit.y))]));
       const c = lookup(f);
       setPicked(c ?? null);
-      layer.area = c ? f : null;
+      layer.area = c ? (f!.geometry.type === 'Polygon' ? f!.geometry.coordinates : (f!.geometry as any).coordinates.flat()) : null;
+      setPlace('');
       if (c) goal = vec(...(geoCentroid(f) as [number, number]), c.area > 3e6 ? 2.4 : 1.7);
     };
     const tip = document.createElement('div');
@@ -199,6 +204,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
     let pointer: { x: number; y: number } | null = null;
     const onMove = (e: PointerEvent) => { const b = renderer.domElement.getBoundingClientRect(); pointer = e.pointerType === 'mouse' && !e.buttons ? { x: e.clientX - b.left, y: e.clientY - b.top } : null; };
     const onLeave = () => { pointer = null; };
+    let glow: THREE.LineSegments | null = null, glowing: Tag | undefined;
     const hover = () => {
       let f: any = null;
       if (pointer && dist() < 8 && sel === null) {
@@ -206,10 +212,18 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
         const h = ray.intersectObject(earth)[0]?.point.normalize();
         if (h) f = SHAPES.find((s) => geoContains(s, [THREE.MathUtils.radToDeg(Math.atan2(-h.z, h.x)), THREE.MathUtils.radToDeg(Math.asin(h.y))])) ?? null;
       }
-      globe.hover(f);
+      // over a state, highlight the state instead of the whole country
+      const h2 = f && tags.length ? ray.intersectObject(earth)[0]?.point.clone().normalize() : null;
+      const state = h2 ? tags.find((o) => o.rings.some((r) => inside(r, THREE.MathUtils.radToDeg(Math.atan2(-h2.z, h2.x)), THREE.MathUtils.radToDeg(Math.asin(h2.y))))) : undefined;
+      if (state !== glowing) { // rebuild only when the pointer moves to another state
+        glowing = state;
+        if (glow) { scene.remove(glow); glow.geometry.dispose(); glow = null; }
+        if (state) { glow = lines(state.rings, '#ffffff', 1.0042, 1); scene.add(glow); }
+      }
+      globe.hover(state ? null : f);
       renderer.domElement.style.cursor = f ? 'pointer' : '';
       tip.style.display = f ? 'block' : 'none';
-      if (f && pointer) { tip.textContent = lookup(f)?.name.common ?? f.properties.name; tip.style.transform = `translate(${pointer.x + 14}px, ${pointer.y + 14}px)`; }
+      if (f && pointer) { tip.textContent = state?.d.textContent ?? lookup(f)?.name.common ?? f.properties.name; tip.style.transform = `translate(${pointer.x + 14}px, ${pointer.y + 14}px)`; }
     };
     renderer.domElement.addEventListener('pointermove', onMove);
     renderer.domElement.addEventListener('pointerleave', onLeave);
@@ -219,6 +233,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
 
     let frame = 0, n = 0;
     let chased = false;
+    const baseNear = cam.near;
     const tick = () => {
       frame = requestAnimationFrame(tick);
       if (mode === 'map') { // our globe is hidden, so skip drawing it
@@ -232,7 +247,12 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
         cam.position.lerp(spot.clone().setLength(height), 0.07).setLength(len);
       }
       if (spot) chased = true; else if (chased) { chased = false; if (dist() < 1.8) fly = 1.9; }
-      if (sel === null) controls.minDistance = spot || !autoRef.current ? 1.12 : 1.25;
+      if (sel === null) controls.minDistance = spot ? 1.12 : autoRef.current ? 1.25 : 1.012;
+      // finer steps and a closer clipping plane near the ground
+      const low = cam.position.length() - 1;
+      controls.zoomSpeed = THREE.MathUtils.clamp(low * 1.5, 0.03, 0.7);
+      const near = sel === null && low < 0.5 ? Math.max(0.002, low * 0.3) : baseNear;
+      if (Math.abs(cam.near - near) > near * 0.1) { cam.near = near; cam.updateProjectionMatrix(); }
       const want = sel !== null ? solar.world(sel) : solar.sunPos.clone().multiplyScalar(THREE.MathUtils.smoothstep(dist(), 40, 300));
       const shift = want.sub(controls.target).multiplyScalar(0.07);
       controls.target.add(shift); cam.position.add(shift);
@@ -250,7 +270,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       atmosphere.scale.copy(earth.scale);
       borders.visible = solarT < 0.2;
       if (states) states.visible = solarT < 0.2;
-      controls.rotateSpeed = sel !== null ? 0.6 : THREE.MathUtils.clamp((d - 1) * 0.35, 0.08, 0.8);
+      controls.rotateSpeed = sel !== null ? 0.6 : THREE.MathUtils.clamp((d - 1) * 0.35, 0.004, 0.8);
       controls.update();
       // sun sits off the camera axis near Earth (lit side + terminator), and at its true place from space
       const view = cam.position.clone().sub(controls.target).normalize();
@@ -296,7 +316,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       [...tags].sort((a, b) => +b.on - +a.on).forEach((o) => {
         const q = o.p.clone().project(cam);
         o.x = ((q.x + 1) / 2) * el.clientWidth; o.y = ((1 - q.y) / 2) * el.clientHeight;
-        o.on = show && o.p.dot(cam.position) > (o.on ? 1.08 : 1.14) && !used.some((z) => Math.abs(z.x - o.x) < (z.w + o.w) / 2 + (o.on ? -8 : 8) && Math.abs(z.y - o.y) < (o.on ? 11 : 18));
+        o.on = show && o.p.dot(cam.position) > Math.min(o.on ? 1.08 : 1.14, 1 + (cam.position.length() - 1) * 0.5) && !used.some((z) => Math.abs(z.x - o.x) < (z.w + o.w) / 2 + (o.on ? -8 : 8) && Math.abs(z.y - o.y) < (o.on ? 11 : 18));
         if (o.on) used.push(o);
         o.d.style.opacity = o.on ? '1' : '0';
         o.d.style.transform = `translate3d(${o.x - o.w / 2}px, ${o.y - 7}px, 0)`;
@@ -327,7 +347,7 @@ export const GlobeView = ({ focusContinent, onOpenRegionMap }: { focusContinent?
       {PLANETS.map((q, i) => (
         <button key={q[0]} ref={(n) => { labels.current[i] = n; }} onClick={() => api.current?.select(i)} className="absolute left-0 top-0 hidden whitespace-nowrap text-left font-mono text-xs text-[#bfe2ff]"><b className="block text-sm text-white">{q[0]}</b>{q[2]} AU · {((2 * Math.PI * q[2] * 149597870) / (q[3] * 86400)).toFixed(1)} km/s</button>
       ))}
-      {stage && <Intel stage={stage} hidden={mapOn || far} country={picked} onOpen={onOpenRegionMap} />}
+      {stage && <Intel stage={stage} hidden={mapOn || far} country={picked} place={place} onOpen={onOpenRegionMap} />}
       {far && (
         <div className="absolute inset-x-0 bottom-20 flex flex-col items-center gap-3 px-4">
           <label className="flex items-center gap-3 rounded-full bg-black/60 px-5 py-2 text-sm">Planet size <input type="range" min="0.3" max="3.5" step="0.1" value={grow} onChange={(e) => { setGrow(+e.target.value); api.current?.grow(+e.target.value); }} /> {grow.toFixed(1)}×</label>

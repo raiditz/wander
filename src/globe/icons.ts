@@ -46,7 +46,7 @@ export const iconMaterial = (key: string, ratio: number) => new THREE.ShaderMate
       vTint = tint;
       gl_Position = a;
       // smaller when zoomed out, to limit clutter
-      gl_PointSize = show * size * clamp(3.5 / length(cameraPosition), 0.6, 1.4);
+      gl_PointSize = show * size * clamp(3.5 / length(cameraPosition), 0.6, 1.0);
     }`,
   fragmentShader: `
     uniform sampler2D map; varying vec3 vTint; varying float vAngle;

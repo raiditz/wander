@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { geoBounds, geoContains } from 'd3-geo';
 import { model } from '../globe/models';
-import { outline, wms } from '../globe/detail';
+import { ground, inArea, mask, outline, wms } from '../globe/detail';
 import { SHAPES, iconMaterial } from '../globe/icons';
-import { FEEDS, type Mark, type Pos } from '../globe/feeds';
+import { FEEDS, setWebcamCountry, type Mark, type Pos } from '../globe/feeds';
 
 export type Stage = { group: THREE.Group; cam: THREE.PerspectiveCamera; canvas: HTMLCanvasElement; live: boolean; hit: boolean; focus: null | (() => THREE.Vector3); chase: boolean; area: any; goTo: THREE.Vector3 | null };
 const at = ({ lat, lng, alt = 0 }: Pos) => new THREE.Vector3().setFromSphericalCoords(1.012 + Math.max(0, alt) / 6371, THREE.MathUtils.degToRad(90 - lat), THREE.MathUtils.degToRad(lng + 90));
@@ -27,7 +26,7 @@ const nose = (m: Mark) => {
   return at({ lat: m.lat + 0.3 * Math.cos(h), lng: m.lng + (0.3 * Math.sin(h)) / Math.max(0.1, Math.cos(THREE.MathUtils.degToRad(m.lat))), alt: m.alt });
 };
 
-export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden: boolean; country: any; onOpen: (r: any) => void }) => {
+export const Intel = ({ stage, hidden, country, place, onOpen }: { stage: Stage; hidden: boolean; country: any; place: string; onOpen: (r: any) => void }) => {
   const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(Object.entries(FEEDS).map(([k, f]) => [k, !!f.on])));
   const [status, setStatus] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(() => window.innerWidth >= 640);
@@ -54,18 +53,24 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
   const within = (m: Pos) => {
     const r = region.current;
     if (!r) return true;
-    const [[w, s], [e, n]] = r.box;
-    if (m.lat < s || m.lat > n || (w <= e && (m.lng < w || m.lng > e))) return false;
-    return geoContains(r.area, [m.lng, m.lat]);
+    const [w, s, e, n] = r.box;
+    return m.lat >= s && m.lat <= n && m.lng >= w && m.lng <= e && inArea(r.area, m.lng, m.lat);
   };
   /** Hide everything outside the selected country and count what is left. */
   const filter = () => {
     const counts: string[] = [];
     Object.entries(data.current).forEach(([key, l]) => {
       const show = l.points.geometry.attributes.show as THREE.BufferAttribute | undefined;
-      if (!show) return;
+      if (!show || key === 'satellites') return;
       let n = 0;
-      l.marks.forEach((m, i) => { const yes = within(m); n += +yes; show.setX(i, +yes); });
+      // show one camera per patch of ground, more as you zoom in
+      const cell = Math.max(0.003, (stage.cam.position.length() - 1) * 1.5), used = new Set<string>();
+      l.marks.forEach((m, i) => {
+        let yes = within(m);
+        n += +yes;
+        if (yes && key === 'cameras') { const k = `${Math.round(m.lat / cell)},${Math.round(m.lng / cell)}`; yes = !used.has(k); used.add(k); }
+        show.setX(i, +yes);
+      });
       show.needsUpdate = true;
       counts.push(`${n.toLocaleString()} ${FEEDS[key].label.toLowerCase()}`);
     });
@@ -181,7 +186,7 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
     const id = setInterval(() => {
       if (document.hidden) return;
       setBeat(++beat);
-      if (region.current && beat % 10 === 0) filter();
+      if (want.current.cameras || (region.current && beat % 10 === 0)) filter();
       const now = new Date();
       Object.entries(data.current).forEach(([key, l]) => {
         if (now.getTime() - l.at > FEEDS[key].every) load(key);
@@ -213,7 +218,7 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
       let best: Mark | null = null, near = 14;
       Object.values(data.current).forEach(({ marks }) => marks.forEach((m) => {
         const p = at(m);
-        if (!within(m) || !seen(p, stage.cam.position)) return;
+        if ((!m.orbit && !within(m)) || !seen(p, stage.cam.position)) return;
         p.project(stage.cam);
         const d = Math.hypot(((p.x + 1) / 2) * b.width + b.left - e.clientX, ((1 - p.y) / 2) * b.height + b.top - e.clientY);
         if (d < near) { near = d; best = m; }
@@ -229,14 +234,28 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
   }, [stage]);
 
   useEffect(() => {
-    region.current = country && stage.area ? { area: stage.area, box: geoBounds(stage.area) } : null;
+    const points: number[][] = stage.area?.flat() ?? [];
+    const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+    region.current = country && stage.area ? { area: stage.area, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] } : null;
     filter();
+    setWebcamCountry(country?.cca2 ?? '');
+    if (want.current.cameras) load('cameras');
     if (!region.current) return;
     const line = outline(region.current.area, stage.canvas.clientWidth, stage.canvas.clientHeight);
     border.current = line;
-    stage.group.add(line);
-    return () => { stage.group.remove(line); line.geometry.dispose(); line.material.dispose(); };
-  }, [country]);
+    const shade = mask(stage.area);
+    stage.group.add(line, shade);
+    let land: Awaited<ReturnType<typeof ground>> | null = null, live = true;
+    const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(stage.cam.fov / 2))) / stage.canvas.clientHeight;
+    ground(country.cca3, stage.area, pixel).then((made) => { if (!live) { made.dispose(); return; } land = made; stage.group.add(made.group); });
+    const id = setInterval(() => land?.update(stage.cam.position.length()), 150);
+    return () => {
+      live = false; clearInterval(id);
+      stage.group.remove(line, shade); line.geometry.dispose(); line.material.dispose();
+      shade.geometry.dispose(); shade.material.map?.dispose(); shade.material.dispose();
+      if (land) { stage.group.remove(land.group); land.dispose(); }
+    };
+  }, [country, place]);
 
   useEffect(() => {
     setSky('');
@@ -278,7 +297,7 @@ export const Intel = ({ stage, hidden, country, onOpen }: { stage: Stage; hidden
           ))}
         </div>
       )}
-      {over && <p className={`${box} px-3 py-2 text-xs`}>Over {country?.name.common} now: {over}</p>}
+      {over && <p className={`${box} px-3 py-2 text-xs`}>Over {place || country?.name.common} now: {over}</p>}
       {sky && <p className={`${box} px-3 py-2 text-xs`}>Central {country.name.common}: {sky} (Open-Meteo)</p>}
       {news.length > 0 && (
         <div className={`${box} max-h-40 overflow-y-auto px-3 py-2 text-xs`}>
